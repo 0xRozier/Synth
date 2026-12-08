@@ -1,0 +1,27 @@
+name: guard-eval
+
+# Fails any push or PR from an experiment branch that touches the evaluation
+# harness, and checks that agents/eval/ always matches agents/eval.lock.
+on:
+  push:
+    branches: ["agents/**"]
+  pull_request:
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Experiment branches must not modify agents/eval
+        if: startsWith(github.ref_name, 'agents/exp-') || startsWith(github.head_ref, 'agents/exp-')
+        run: |
+          base=$(git merge-base HEAD origin/agents/state 2>/dev/null || git rev-list --max-parents=0 HEAD)
+          if git diff --name-only "$base" HEAD | grep -E '^agents/(eval/|eval\.lock$)'; then
+            echo "::error::An experiment branch modified the evaluation harness."
+            exit 1
+          fi
+      - name: eval.lock matches agents/eval
+        run: |
+          if [ -f agents/eval.lock ]; then python agents/tools/agentctl.py check-eval; else echo "eval not locked yet"; fi

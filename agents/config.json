@@ -1,0 +1,21 @@
+{
+  "target": {
+    "netuid": 50,
+    "name": "Synth",
+    "repo": "https://github.com/synthdataco/synth-subnet",
+    "notes": "Juge local: agents/eval (synth-lib verdict, crypto-24h + crypto-1h, BTC/ETH/SOL/XRP)."
+  },
+  "budget": {
+    "max_workers_per_cycle": 2,
+    "max_experiments_per_day": 6,
+    "max_experiment_minutes": 120
+  },
+  "submission": {
+    "min_improvement": 1.0,
+    "notes": "Score 0-100 (formule synth-lib). Un candidat est proposé à l humain si son score dev dépasse le meilleur de min_improvement ET si son score holdout dépasse aussi celui du meilleur précédent."
+  },
+  "git": {
+    "state_branch": "agents/state",
+    "experiment_branch_prefix": "agents/exp-"
+  }
+}

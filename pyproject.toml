@@ -1,0 +1,17 @@
+[project]
+name = "synth-agents"
+version = "0.1.0"
+description = "Autonomous R&D agents for Bittensor SN50 (Synth)"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "synth-lib",
+    "numpy>=2.2",
+    "pandas>=2.2",
+    "scipy>=1.14",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+synth-lib = { git = "https://github.com/synthdataco/synth-lib", rev = "3efaeb064ec23550d050830563287ca30d5d8750" }
