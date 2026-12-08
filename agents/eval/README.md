@@ -48,6 +48,17 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400,
 - **La 4ᵉ compétition** (Synth Ultra / VHFT, notée hors subnet) n'est pas rejouée, comme dans `synth-lib`.
 - **Le score Monte-Carlo dépend de la graine** (fixée dans `config.json`). Un écart inférieur à environ 1 point n'est pas significatif.
 
+## Calendrier d'événements
+Le juge fournit au candidat, comme le harnais officiel de synth-lib, le calendrier des annonces programmées.
+- **Où :** la variable `$SYNTH_BENCHMARK_CALENDAR` pointe vers un parquet. Colonnes : `time_utc`, `event`, `scope`, `detail`, `source`.
+- **Ce qu'il contient :** la vue `known_at`, figée 2 jours avant la fenêtre. Seules y figurent les dates déjà publiques ; aucun résultat d'annonce n'y est inclus.
+- **Pour l'actif courant :** filtre avec `synth_lib.preparation.event_calendar.events.concerns(view, asset)`. Les annonces macro ont le scope `all`.
+- **Construction :** le fichier `calendar/ledger.parquet` est versionné avec le juge.
+  - L'humain le reconstruit avec `agents/eval/build_calendar.py`.
+  - Avec `FRED_API_KEY`, il contient CPI, NFP, PPI, PCE, ventes au détail et PIB. Sans cette clé : seulement FOMC, NYSE et EIA.
+  - Après chaque reconstruction, relancer `agentctl lock-eval`.
+- **Absence :** un candidat doit fonctionner sans calendrier (variable absente ou vue vide).
+
 ## Calibrage
 Modèle de référence `models/baseline_gbm` (2026-12-08, seed 20261208), environ 7 min par split une fois les données en cache.
 

@@ -32,5 +32,5 @@ Tu testes **une seule hypothèse** du backlog, puis tu t'arrêtes.
 - Modifier `agents/eval/`, `agents/eval.lock`, le backlog d'une autre hypothèse ou `STATE.md`.
 - Toute action on-chain ou sur un wallet.
 - Utiliser `--split holdout`.
-- Lire des prix ailleurs que dans `context_prices` (lookahead).
+- Lire des données ailleurs que dans `context_prices` et dans le calendrier `$SYNTH_BENCHMARK_CALENDAR` (lookahead).
 - Optimiser le harnais au lieu de la tâche, par exemple en détectant qu'on est en évaluation, en lisant les réponses attendues ou en sur-ajustant les données de test.

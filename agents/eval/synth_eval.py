@@ -46,6 +46,7 @@ from synth_lib.backtester.loading import get_miner_scores  # noqa: E402
 from synth_lib.backtester.orchestration import backtest  # noqa: E402
 from synth_lib.backtester.scoring import compute_combined_smoothed_scores  # noqa: E402
 from synth_lib.backtester.scripts.build_offline_bundle import build_bundle  # noqa: E402
+from synth_lib.preparation.event_calendar.events import CALENDAR_ENV, known_at, read_ledger  # noqa: E402
 from synth_lib.benchmark.verdict.evaluate import (  # noqa: E402
     MINER_ID,
     asset_rank_stats,
@@ -112,10 +113,34 @@ def prepare(split: str) -> dict[tuple[str, int], list[str]]:
 
 # ---------------------------------------------------------------- generate
 
+# Event calendar ledger (scheduled releases: CPI, NFP, FOMC, ...), versioned with the judge. Built by the
+# human with agents/eval/build_calendar.py. A candidate reads the view through $SYNTH_BENCHMARK_CALENDAR,
+# as in synth-lib's own verdict sandbox and serving miner.
+CALENDAR_LEDGER = ROOT / "agents" / "eval" / "calendar" / "ledger.parquet"
+
+
+def calendar_view(at: pd.Timestamp, out_dir: Path) -> Path | None:
+    """The calendar as known at `at` (the first prompt's generation start): no date published later.
+
+    Scheduled release dates are public weeks ahead, so one view frozen before the window covers it."""
+    if not CALENDAR_LEDGER.exists():
+        return None
+    view = known_at(read_ledger(CALENDAR_LEDGER), at)
+    path = out_dir / "calendar_events.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    view.to_parquet(path, index=False)
+    return path
+
+
 def generate(modeling: Path, split: str, prompts: dict, out_dir: Path, log) -> None:
     start, end = split_window(split)
     seed = int(CONFIG["seed"])
     env = {**os.environ, "SYNTH_BENCHMARK_SEED": str(seed), "PYTHONHASHSEED": str(seed % 2**32)}
+    env.pop(CALENDAR_ENV, None)
+    cal = calendar_view(start - pd.Timedelta(days=2), out_dir)
+    if cal is not None:
+        env[CALENDAR_ENV] = str(cal)
+        log(f"calendar: {len(pd.read_parquet(cal))} events known at {start - pd.Timedelta(days=2)}")
     for comp in competitions():
         for asset in CONFIG["assets"]:
             times = prompts[(asset, comp.time_length)]

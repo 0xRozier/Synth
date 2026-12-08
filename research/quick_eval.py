@@ -76,6 +76,16 @@ def _score_one(t: pd.Timestamp) -> tuple[pd.Timestamp, float]:
 def evaluate(model: str, comp_key: str, assets: list[str], start: str, end: str, every: int, workers: int, dump: str | None = None) -> dict:
     comp = COMPS[comp_key]
     lo, hi = pd.Timestamp(start, tz="UTC"), pd.Timestamp(end, tz="UTC")
+    # same calendar contract as the judge: the view known 2 days before the window
+    sys.path.insert(0, str(ROOT / "agents" / "eval"))
+    import os as _os
+    from synth_lib.preparation.event_calendar.events import CALENDAR_ENV, known_at, read_ledger
+    ledger = ROOT / "agents/eval/calendar/ledger.parquet"
+    if ledger.exists():
+        view_path = DATA / "work" / f"calendar_{start}.parquet"
+        view_path.parent.mkdir(parents=True, exist_ok=True)
+        known_at(read_ledger(ledger), lo - pd.Timedelta(days=2)).to_parquet(view_path, index=False)
+        _os.environ[CALENDAR_ENV] = str(view_path)
     report = {}
     all_ours, all_field, dumps = [], [], []
     for asset in assets:

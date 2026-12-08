@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 DEFAULTS = dict(context_days=14, hl_short=240, long_days=7, tau=360, shrink=0.3, eta=0.0, nu=0, scale=1.0,
-                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0)
+                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0)
 P = {**DEFAULTS, **json.loads(os.environ.get("PARAMS", "{}"))}
 CONTEXT_DAYS = int(P["context_days"])
 
@@ -36,6 +36,37 @@ def _closes(context_prices) -> pd.Series:
     if not isinstance(c.index, pd.DatetimeIndex):
         c.index = pd.to_datetime(context_prices["timestamp"], utc=True) if "timestamp" in getattr(context_prices, "columns", []) else c.index
     return c
+
+
+_VIEW = None
+
+
+def asset_of(p):
+    return p.get("_asset", "")
+
+
+def event_factor(asset, t0, steps, n, p):
+    """Variance multiplier per step from scheduled events in the calendar ($SYNTH_BENCHMARK_CALENDAR):
+    1 + ev_k * exp(-(minutes since event) / ev_decay) after an event, ev_pre for the 15 minutes before."""
+    global _VIEW
+    fac = np.ones(steps)
+    path = os.environ.get("SYNTH_BENCHMARK_CALENDAR")
+    if not path or not os.path.exists(path):
+        return fac
+    if _VIEW is None:
+        v = pd.read_parquet(path)
+        _VIEW = v.assign(time_utc=pd.to_datetime(v["time_utc"], utc=True))
+    v = _VIEW
+    mask = v["scope"].map(lambda s: s == "all" or asset in str(s).split(","))
+    horizon_end = t0 + pd.Timedelta(minutes=steps * n)
+    ev = v.loc[mask & (v.time_utc > t0 - pd.Timedelta(hours=3)) & (v.time_utc < horizon_end), "time_utc"]
+    mids = np.arange(steps) * n + n / 2.0
+    for et in ev:
+        dt = mids - (et - t0).total_seconds() / 60.0  # minutes after the event
+        after = dt >= 0
+        fac = fac + np.where(after, p["ev_k"] * np.exp(-np.maximum(dt, 0) / p["ev_decay"]), 0.0)
+        fac = fac + np.where((dt < 0) & (dt > -15), p["ev_pre"], 0.0)
+    return fac
 
 
 def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
@@ -114,12 +145,14 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
         ts = t0 + pd.to_timedelta(np.arange(j * n, (j + 1) * n) + 1, unit="min")
         kk = keys(np.asarray(ts.hour * 60 + ts.minute), np.asarray(ts.dayofweek >= 5))
         fac[j] = prof[kk].mean()
+    if p["ev_k"] > 0:
+        fac = fac * event_factor(asset_of(p), t0, steps, n, p)
     var = level * fac * n * p["scale"] ** 2
     return np.sqrt(var), last
 
 
 def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simulations=1000, context_prices=None):
-    sd, last = vol_profile(context_prices, start_time, time_increment, time_length)
+    sd, last = vol_profile(context_prices, start_time, time_increment, time_length, {**P, "_asset": asset})
     rng = _rng(asset, start_time)
     steps = len(sd)
     if P["nu"] and P["nu"] > 2:
