@@ -152,7 +152,8 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
         fac[j] = prof[kk].mean()
     if p["ev_k"] > 0:
         fac = fac * event_factor(asset_of(p), t0, steps, n, p)
-    var = level * fac * n * p["scale"] ** 2
+    sc = p.get("scale_" + asset_of(p), p["scale"])
+    var = level * fac * n * sc ** 2
     return np.sqrt(var), last
 
 

@@ -24,3 +24,7 @@ Le profil saisonnier est séparé semaine / week-end (wk=true, tranches de 2 h, 
 | crypto-1h, rang dev | 242 | 242 |
 
 Verdict `no_gain` : le gain (+0,28) est sous le seuil `min_improvement` de 1,0. Le score officiel (récompense relative au meilleur, après softmax) ne bouge vraiment qu'en approchant du haut du classement.
+
+## Pistes testées ensuite, sans gain (24h, fenêtre de 43 j, score normalisé ; H-0011 = 72,9)
+- **Échelle par actif :** 0,9 reste optimal pour BTC et ETH. Le rang y est très sensible : ±5 % d'échelle font passer BTC de la 52ᵉ à la 165ᵉ place.
+- **HAR réestimé sur le contexte de chaque prompt** (`research/models/har_vol.py`) : 98,7, ou 81,6 en mélange 50/50. Les cibles 24h se chevauchent sur environ 22 jours : c'est trop bruité.
