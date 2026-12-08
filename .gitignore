@@ -5,3 +5,5 @@ agents/experiments/*/work/
 agents/experiments/*/eval_output.json
 *.pyc
 agents/experiments/*/holdout_output.json
+research/logs/
+research/logs_*.txt

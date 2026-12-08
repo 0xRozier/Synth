@@ -1,0 +1,145 @@
+"""Fast research loop: score a modeling.py against the real field, prompt by prompt, in-process.
+
+NOT the judge. Use it to iterate on a TRAIN window (default 2026-11-04 → 2026-11-17, before dev);
+the official score comes from `agentctl evaluate` only.
+
+It reuses synth-lib's no-lookahead context slicing and the validator's CRPS and prompt-score
+functions, then approximates the leaderboard by each miner's mean prompt score over the sampled
+prompts (the validator ranks a moving average of the same quantity).
+
+    .venv/bin/python research/quick_eval.py models/baseline_gbm/modeling.py --comp 1h --every 6
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import logging
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data"
+
+from synth.validator.competition_config import CRYPTO_1H, CRYPTO_24H  # noqa: E402
+from synth.validator.crps_calculation import calculate_crps_for_miner, calculate_total_score_for_miner  # noqa: E402
+from synth.validator.reward import compute_prompt_scores  # noqa: E402
+from synth_lib.benchmark.generate_predictions import context_days_of, context_slice, load_minute_prices, load_module  # noqa: E402
+
+COMPS = {"1h": CRYPTO_1H, "24h": CRYPTO_24H}
+logging.disable(logging.WARNING)
+
+
+def field_scores(comp, asset: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+    slug = "crypto-1h" if comp.time_length == 3600 else "crypto-24h"
+    root = DATA / "offline_field" / "miner_scores" / slug / asset
+    frames = [pd.read_parquet(p, columns=["miner_uid", "crps", "start_time"]) for p in sorted(root.glob("*.parquet"))]
+    df = pd.concat(frames)
+    df["start_time"] = pd.to_datetime(df["start_time"], utc=True)
+    return df[(df.start_time >= start) & (df.start_time < end)]
+
+
+_W: dict = {}
+
+
+def _init(model_path: str, asset: str, comp_key: str, lo: str, hi: str):
+    comp = COMPS[comp_key]
+    mod = load_module(Path(model_path))
+    days = context_days_of(mod)
+    frame = load_minute_prices(DATA / "market_data", asset, pd.Timestamp(lo) - pd.Timedelta(days=days + 1),
+                               pd.Timestamp(hi) + pd.Timedelta(days=2))
+    frame = frame.set_index("timestamp") if "timestamp" in frame.columns else frame
+    _W.update(mod=mod, days=days, frame=frame, comp=comp, asset=asset)
+
+
+def _score_one(t: pd.Timestamp) -> tuple[pd.Timestamp, float]:
+    comp, frame = _W["comp"], _W["frame"]
+    ctx = context_slice(frame, t, comp.time_length, _W["days"])
+    out = _W["mod"].simulate(_W["asset"], t.isoformat(), comp.time_increment, comp.time_length, 1000, context_prices=ctx)
+    paths = np.asarray(out[2:], dtype="float32").astype(float)
+    step = comp.time_increment // 60
+    real = pd.to_numeric(frame["close"].loc[t: t + pd.Timedelta(seconds=comp.time_length): step], errors="coerce").to_numpy(float)
+    if not np.isfinite(paths).all() or len(real) != paths.shape[1]:
+        return t, -1.0
+    if comp.vol_scoring_blocks:
+        crps, _ = calculate_total_score_for_miner(paths, real, comp.time_increment, comp.scoring_intervals, comp.vol_scoring_blocks)
+    else:
+        crps, _ = calculate_crps_for_miner(paths, real, comp.time_increment, comp.scoring_intervals)
+    return t, float(crps)
+
+
+def evaluate(model: str, comp_key: str, assets: list[str], start: str, end: str, every: int, workers: int, dump: str | None = None) -> dict:
+    comp = COMPS[comp_key]
+    lo, hi = pd.Timestamp(start, tz="UTC"), pd.Timestamp(end, tz="UTC")
+    report = {}
+    all_ours, all_field, dumps = [], [], []
+    for asset in assets:
+        fs = field_scores(comp, asset, lo, hi)
+        times = sorted(fs.start_time.unique())[::every]
+        with ProcessPoolExecutor(workers, initializer=_init, initargs=(model, asset, comp_key, str(lo), str(hi))) as ex:
+            ours = dict(ex.map(_score_one, times, chunksize=4))
+        rows = []
+        for t in times:
+            f = fs[fs.start_time == t]
+            vals = np.concatenate([f.crps.to_numpy(float), [ours[t]]])
+            with contextlib.redirect_stdout(io.StringIO()):
+                ps = compute_prompt_scores(vals)[0]
+            if ps is None:
+                continue
+            rows.append(pd.DataFrame({"miner_uid": list(f.miner_uid) + [999], "score": ps, "t": t}))
+        df = pd.concat(rows)
+        if dump:
+            g = df[df.miner_uid != 999].groupby("t").score
+            per = pd.DataFrame({"ours": df[df.miner_uid == 999].set_index("t").score,
+                                "field_med": g.median(), "field_min": g.min(), "field_q10": g.quantile(0.1)})
+            per["our_crps"] = pd.Series(ours)
+            per["asset"] = asset
+            dumps.append(per.reset_index(names="t"))
+        means = df.groupby("miner_uid").score.mean()
+        mine = means.pop(999)
+        our_crps = np.array([v for v in ours.values() if v >= 0])
+        field_med = fs[fs.crps >= 0].groupby("start_time").crps.median().reindex(times).to_numpy()
+        report[asset] = {
+            "prompts": len(times),
+            "mean_score": round(mine, 2),
+            "field_best": round(means.min(), 2), "field_median": round(means.median(), 2),
+            "rank": int((means < mine).sum()) + 1, "field": len(means) + 1,
+            "crps_vs_field_median": round(float(np.nanmean(our_crps / field_med[: len(our_crps)])), 4),
+        }
+        all_ours.append(mine)
+        all_field.append(means)
+    if dump:
+        pd.concat(dumps).to_parquet(dump)
+    tot = pd.concat(all_field, axis=1).mean(axis=1)
+    m = float(np.mean(all_ours))
+    report["ALL"] = {"mean_score": round(m, 2), "rank": int((tot < m).sum()) + 1, "field": len(tot) + 1,
+                     "field_best": round(tot.min(), 2), "field_median": round(tot.median(), 2)}
+    return report
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("model")
+    ap.add_argument("--comp", choices=list(COMPS), default="24h")
+    ap.add_argument("--assets", default="BTC,ETH,SOL,XRP")
+    ap.add_argument("--start", default="2026-11-04")
+    ap.add_argument("--end", default="2026-11-17")
+    ap.add_argument("--every", type=int, default=1, help="keep one prompt in N")
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--dump", help="write per-prompt scores to this parquet")
+    a = ap.parse_args()
+    t0 = time.time()
+    rep = evaluate(a.model, a.comp, a.assets.split(","), a.start, a.end, a.every, a.workers, a.dump)
+    for k, v in rep.items():
+        print(f"{a.comp:>3} {k:>4} {v}")
+    print(f"({time.time() - t0:.0f}s)", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

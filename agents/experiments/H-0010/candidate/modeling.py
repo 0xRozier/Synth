@@ -1,0 +1,160 @@
+"""H-0010 candidate: multi-scale EWMA volatility + hour-of-day profile + per-path vol-of-vol.
+
+Generated from research/models/param_vol.py with parameters fixed per competition, chosen on the
+TRAIN window 2026-11-04 -> 2026-11-17 (before the dev split) with research/quick_eval.py.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+
+import numpy as np
+import pandas as pd
+
+DEFAULTS = dict(context_days=14, hl_short=240, long_days=7, tau=360, shrink=0.3, eta=0.0, nu=0, scale=1.0,
+                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0)
+PARAMS_24H = {**DEFAULTS, "nu": 10, "eta": 0.45, "hl_short": 60, "context_days": 30}
+PARAMS_1H = {**DEFAULTS, "nu": 7, "eta": 0.3, "hl_short": 30, "tau": 180, "long_days": 2, "shrink": 0.6,
+             "context_days": 21, "scale": 0.9}
+P = PARAMS_24H
+CONTEXT_DAYS = 30
+
+
+def _rng(asset, start_time):
+    seed = int(os.environ.get("SYNTH_BENCHMARK_SEED", "0"))
+    key = int(hashlib.sha256(f"{asset}|{start_time}".encode()).hexdigest()[:8], 16)
+    return np.random.default_rng([seed, key])
+
+
+def _closes(context_prices) -> pd.Series:
+    c = context_prices["close"] if isinstance(context_prices, pd.DataFrame) else context_prices
+    c = pd.to_numeric(c, errors="coerce")
+    if not isinstance(c.index, pd.DatetimeIndex):
+        c.index = pd.to_datetime(context_prices["timestamp"], utc=True) if "timestamp" in getattr(context_prices, "columns", []) else c.index
+    return c
+
+
+def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
+    """Per-step log-return std along the horizon (length steps), plus last close."""
+    c = _closes(context_prices).dropna()
+    last = float(c.iloc[-1])
+    r = np.log(c).diff().dropna()
+    r = r[np.isfinite(r)]
+    # returns spanning gaps of more than one minute are scaled back to one minute
+    gap = np.maximum(r.index.to_series().diff().dt.total_seconds().fillna(60).to_numpy() / 60.0, 1.0)
+    r2 = (r.to_numpy() ** 2) / gap
+    if p["est"] == "bpv":
+        a = np.abs(r.to_numpy()) / np.sqrt(gap)
+        bp = (np.pi / 2) * a * np.concatenate([[a[0]], a[:-1]])
+        r2 = bp * (r2.mean() / bp.mean())
+    if p["clip"] > 0:
+        # winsorize squared returns at clip x a rolling 1-day median level: spikes are transient
+        med = pd.Series(r2).rolling(1440, min_periods=60).median().bfill().to_numpy()
+        r2 = np.minimum(r2, p["clip"] * med)
+    if p["est"] == "gk" and isinstance(context_prices, pd.DataFrame) and {"open", "high", "low"} <= set(context_prices.columns):
+        f = context_prices[["open", "high", "low", "close"]].apply(pd.to_numeric, errors="coerce").reindex(r.index)
+        gk = 0.5 * np.log(f.high / f.low) ** 2 - (2 * np.log(2) - 1) * np.log(f.close / f.open) ** 2
+        gk = gk.to_numpy()
+        ok = np.isfinite(gk) & (gk >= 0)
+        # Garman-Klass measures within-bar variance; scale it to close-to-close level on the context
+        ratio = r2[ok].mean() / gk[ok].mean() if gk[ok].mean() > 0 else 1.0
+        w = p["gk_w"]
+        r2 = np.where(ok, w * gk * ratio + (1 - w) * r2, r2)
+    base = r2.mean()
+    nb = 1440 // p["bucket"]
+
+    def keys(idx_minutes_of_day, weekend):
+        k = (idx_minutes_of_day // p["bucket"]).astype(int) % nb
+        return k + (nb * weekend.astype(int) if p["wk"] else 0)
+
+    mod = np.asarray(r.index.hour * 60 + r.index.minute)
+    wkd = np.asarray(r.index.dayofweek >= 5)
+    hours = np.asarray(r.index.hour)
+    nk = nb * (2 if p["wk"] else 1)
+    if p["season"] and len(r2) > 3 * 1440:
+        hprof = np.array([r2[hours == h].mean() if (hours == h).any() else base for h in range(24)]) / base
+        hprof = (1 - p["shrink"]) * hprof + p["shrink"]
+        k = keys(mod, wkd)
+        sums = np.bincount(k, weights=r2, minlength=nk)
+        cnt = np.bincount(k, minlength=nk)
+        fine = np.where(cnt > 0, sums / np.maximum(cnt, 1) / base, np.nan)
+        coarse = np.array([hprof[(kk % nb) * p["bucket"] // 60] for kk in range(nk)])
+        if p["bucket"] < 60 or p["wk"]:
+            prof = np.where(np.isfinite(fine), (1 - p["shrink_fine"]) * fine + p["shrink_fine"] * coarse, coarse)
+        else:
+            prof = coarse
+        prof = np.maximum(prof, 0.05)
+    else:
+        k = keys(mod, wkd)
+        prof = np.ones(nk)
+    d2 = r2 / prof[k]
+    s = pd.Series(d2)
+    short = float(s.ewm(halflife=p["hl_short"]).mean().iloc[-1])
+    long_n = int(p["long_days"] * 1440)
+    long = float(d2[-long_n:].mean())
+    n = time_increment // 60
+    steps = time_length // time_increment
+    t0 = pd.Timestamp(start_time)
+    t0 = t0.tz_localize("UTC") if t0.tzinfo is None else t0
+    mins = np.arange(steps) * n + n / 2.0  # step midpoints, minutes ahead
+    level = long + (short - long) * np.exp(-mins / p["tau"])
+    if p["lvl"] == "max":
+        level = np.maximum(level, long)
+    if p["hl_fast"]:
+        fast = float(s.ewm(halflife=p["hl_fast"]).mean().iloc[-1])
+        level = level + p["w_fast"] * (fast - short) * np.exp(-mins / p["tau_fast"])
+        level = np.maximum(level, 0.25 * long)
+    # per-minute seasonal factor averaged over each step's minutes
+    fac = np.empty(steps)
+    for j in range(steps):
+        ts = t0 + pd.to_timedelta(np.arange(j * n, (j + 1) * n) + 1, unit="min")
+        kk = keys(np.asarray(ts.hour * 60 + ts.minute), np.asarray(ts.dayofweek >= 5))
+        fac[j] = prof[kk].mean()
+    var = level * fac * n * p["scale"] ** 2
+    return np.sqrt(var), last
+
+
+def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simulations=1000, context_prices=None):
+    P = PARAMS_1H if time_length <= 3600 else PARAMS_24H
+    ctx = context_prices
+    if hasattr(ctx, "index") and isinstance(ctx.index, pd.DatetimeIndex) and len(ctx):
+        ctx = ctx.loc[ctx.index[-1] - pd.Timedelta(days=P["context_days"]):]
+    sd, last = vol_profile(ctx, start_time, time_increment, time_length, P)
+    rng = _rng(asset, start_time)
+    steps = len(sd)
+    if P["nu"] and P["nu"] > 2:
+        z = rng.standard_t(P["nu"], size=(num_simulations, steps)) * np.sqrt((P["nu"] - 2) / P["nu"])
+    else:
+        z = rng.standard_normal((num_simulations, steps))
+    if P["eta"] > 0:
+        mult = np.exp(P["eta"] * rng.standard_normal((num_simulations, 1)) - P["eta"] ** 2 / 2)
+    else:
+        mult = 1.0
+    if P["phi"]:
+        # AR(1) in standardized increments, unit marginal variance: short-horizon momentum
+        phi = P["phi"]
+        e = z * np.sqrt(1 - phi ** 2)
+        ar = np.empty_like(z)
+        ar[:, 0] = z[:, 0]
+        for j in range(1, steps):
+            ar[:, j] = phi * ar[:, j - 1] + e[:, j]
+        z = ar
+    if P["eta_up"] > 0:
+        zz = rng.standard_normal((num_simulations, 1))
+        mult = mult * np.exp(P["eta_up"] * np.maximum(zz, 0.0))
+    if P["sv_std"] > 0:
+        # within-path stochastic log-vol: OU with stationary std sv_std, half-life sv_hl minutes
+        n_min = time_increment / 60.0
+        a = 0.5 ** (n_min / P["sv_hl"])
+        x = np.empty((num_simulations, steps))
+        x[:, 0] = rng.standard_normal(num_simulations) * P["sv_std"]
+        eps = rng.standard_normal((num_simulations, steps)) * P["sv_std"] * np.sqrt(1 - a * a)
+        for j in range(1, steps):
+            x[:, j] = a * x[:, j - 1] + eps[:, j]
+        mult = mult * np.exp(x - P["sv_std"] ** 2)  # E[exp(2x)] = exp(2 s^2): keeps variance unbiased
+    inc = z * sd[None, :] * mult
+    inc -= 0.5 * (sd[None, :] * mult) ** 2  # martingale in price
+    paths = last * np.exp(np.concatenate([np.zeros((num_simulations, 1)), np.cumsum(inc, axis=1)], axis=1))
+    return (start_time, time_increment, *[p.tolist() for p in paths])
