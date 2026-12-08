@@ -49,4 +49,20 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400,
 - **Le score Monte-Carlo dépend de la graine** (fixée dans `config.json`). Un écart inférieur à environ 1 point n'est pas significatif.
 
 ## Calibrage
-_(À compléter avec le résultat du modèle de référence `baseline_gbm` sur dev et holdout.)_
+Modèle de référence `models/baseline_gbm` (2026-12-08, seed 20261208), environ 7 min par split une fois les données en cache.
+
+| Split | Score | crypto-24h (rang / champ) | crypto-1h (rang / champ) | CRPS moyen 24h BTC / ETH / SOL / XRP | CRPS moyen 1h BTC / ETH / SOL / XRP |
+|---|---|---|---|---|---|
+| dev | 0.0 | 257 / 257 | 257 / 257 | 5061 / 5905 / 6232 / 5969 | 1113 / 1316 / 1396 / 1348 |
+| holdout | 0.011 | 256 / 257 | 257 / 257 | 5029 / 5566 / 6262 / 5920 | 1027 / 1135 / 1248 / 1155 |
+
+Vérifications faites sur ce résultat (BTC crypto-1h, dev) :
+- Le CRPS du candidat est calculé avec le terme de volatilité, comme pour le champ depuis le 2026-09-22.
+  - `vol_crps` et `prompt_score` valent NaN pour le candidat : c'est attendu.
+  - La colonne utilisée pour le classement est `new_prompt_scores`.
+- Score normalisé moyen par prompt : 81,4 pour le candidat. Dans le champ, la médiane par mineur est à 41,5, le 90ᵉ centile à 46,5 et le pire mineur à 67,5. La dernière place est donc réelle, pas un artefact.
+- Sur un prompt médian, 94 % du champ a un CRPS plus bas que le candidat. Sur 10 % des prompts, le candidat est dans le haut du champ.
+- Cause principale : la volatilité sur 7 jours, sans pondération, est trop large d'environ 1,5× sur 24 h (BTC : 3,5 % modélisé contre 2,3 % réalisé sur le holdout).
+- Le champ est très serré. Une volatilité bien calibrée et réactive est la première marche à franchir.
+
+Bruit : la graine est fixe, donc deux lancements du même candidat donnent le même score. La variance due à la graine n'a pas encore été mesurée. Avec 1 000 trajectoires, elle devrait être faible sur le CRPS moyen. En attendant de la mesurer, ne tiens pas pour significatif un écart de quelques places de rang.

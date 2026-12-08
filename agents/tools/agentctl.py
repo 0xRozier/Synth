@@ -185,7 +185,9 @@ def cmd_evaluate(a):
     prev = best(lock)
     timeout = 60 * int(config()["budget"]["max_experiment_minutes"])
     try:
-        p = subprocess.run([sys.executable, str(EVAL_DIR / "run.py"), "--candidate", str(cand), "--out", str(out),
+        venv_py = ROOT.parent / ".venv" / "bin" / "python"
+        py = str(venv_py) if venv_py.exists() else sys.executable  # the judge needs the project env (uv sync)
+        p = subprocess.run([py, str(EVAL_DIR / "run.py"), "--candidate", str(cand), "--out", str(out),
                             "--split", a.split], capture_output=True, text=True, timeout=timeout)
         code, log = p.returncode, (p.stdout + p.stderr)[-4000:]
     except subprocess.TimeoutExpired:
