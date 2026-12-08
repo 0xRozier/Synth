@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 DEFAULTS = dict(context_days=14, hl_short=240, long_days=7, tau=360, shrink=0.3, eta=0.0, nu=0, scale=1.0,
-                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5)
+                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0)
 P = {**DEFAULTS, **json.loads(os.environ.get("PARAMS", "{}"))}
 CONTEXT_DAYS = int(P["context_days"])
 
@@ -67,6 +67,20 @@ def event_factor(asset, t0, steps, n, p):
         fac = fac + np.where(after, p["ev_k"] * np.exp(-np.maximum(dt, 0) / p["ev_decay"]), 0.0)
         fac = fac + np.where((dt < 0) & (dt > -15), p["ev_pre"], 0.0)
     return fac
+
+
+STATE: dict = {}
+
+
+def eta_of(p):
+    eta = p["eta"]
+    if p["adapt"] == "ratio":
+        eta = eta * STATE.get("ratio", 1.0) ** (p["eta_pow"] / 2)
+    elif p["adapt"] == "vov" and STATE.get("vov") is not None:
+        eta = p["eta"] * STATE["vov"]  # eta here is a multiplier on realized vol-of-vol
+    elif p["adapt"] == "both" and STATE.get("vov") is not None:
+        eta = p["eta"] * STATE["vov"] * STATE.get("ratio", 1.0) ** (p["eta_pow"] / 2)
+    return float(np.clip(eta, p["eta_min"], p["eta_max"]))
 
 
 def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
@@ -154,6 +168,28 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
         fac = fac * event_factor(asset_of(p), t0, steps, n, p)
     sc = p.get("scale_" + asset_of(p), p["scale"])
     var = level * fac * n * sc ** 2
+    if p["adapt"] == "emp":
+        # empirical forecast errors on the context: forecast at tau (same formula, deseasonalized)
+        # vs realized deseasonalized mean over (tau, tau+H]
+        H = time_length // 60
+        ew = s.ewm(halflife=p["hl_short"]).mean().to_numpy()
+        roll_long = pd.Series(d2).rolling(long_n, min_periods=1440).mean().to_numpy()
+        cs = np.concatenate([[0.0], np.cumsum(d2)])
+        w = np.exp(-np.arange(H) / p["tau"])
+        frac = w.mean()
+        idx = np.arange(max(1440, long_n // 2), len(d2) - H, 60)
+        if len(idx) >= 50:
+            fc = roll_long[idx] + (ew[idx] - roll_long[idx]) * frac
+            real = (cs[idx + H] - cs[idx]) / H
+            lr = np.log(np.maximum(real, 1e-14) / np.maximum(fc, 1e-14))
+            STATE["emp"] = lr[np.isfinite(lr)]
+        else:
+            STATE["emp"] = None
+    # state for adaptive vol-of-vol (read by simulate)
+    STATE["ratio"] = short / long if long > 0 else 1.0
+    nd = int(p["vov_days"])
+    daily = [d2[len(d2) - (i + 1) * 1440: len(d2) - i * 1440].mean() for i in range(nd) if len(d2) >= (i + 1) * 1440]
+    STATE["vov"] = float(np.std(np.log(np.maximum(daily, 1e-14)))) if len(daily) >= 3 else None
     return np.sqrt(var), last
 
 
@@ -165,9 +201,16 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simu
         z = rng.standard_t(P["nu"], size=(num_simulations, steps)) * np.sqrt((P["nu"] - 2) / P["nu"])
     else:
         z = rng.standard_normal((num_simulations, steps))
-    if P["eta"] > 0:
-        mult = np.exp(P["eta"] * rng.standard_normal((num_simulations, 1)) - P["eta"] ** 2 / 2)
-    else:
+    eta = eta_of(P) if P["adapt"] not in ("none", "emp") else P["eta"]
+    if P["adapt"] == "emp" and STATE.get("emp") is not None:
+        lr = STATE["emp"]
+        lr = (lr - lr.mean()) * P["emp_scale"]  # centered log variance ratios; level kept by `scale`
+        draw = rng.choice(lr, size=(num_simulations, 1))
+        mult = np.sqrt(np.exp(draw) / np.mean(np.exp(lr)))
+        eta = 0.0
+    if eta > 0:
+        mult = np.exp(eta * rng.standard_normal((num_simulations, 1)) - eta ** 2 / 2)
+    elif not (P["adapt"] == "emp" and STATE.get("emp") is not None):
         mult = 1.0
     if P["phi"]:
         # AR(1) in standardized increments, unit marginal variance: short-horizon momentum

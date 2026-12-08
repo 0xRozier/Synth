@@ -28,3 +28,21 @@ Verdict `no_gain` : le gain (+0,28) est sous le seuil `min_improvement` de 1,0. 
 ## Pistes testées ensuite, sans gain (24h, fenêtre de 43 j, score normalisé ; H-0011 = 72,9)
 - **Échelle par actif :** 0,9 reste optimal pour BTC et ETH. Le rang y est très sensible : ±5 % d'échelle font passer BTC de la 52ᵉ à la 165ᵉ place.
 - **HAR réestimé sur le contexte de chaque prompt** (`research/models/har_vol.py`) : 98,7, ou 81,6 en mélange 50/50. Les cibles 24h se chevauchent sur environ 22 jours : c'est trop bruité.
+
+## Vol-of-vol adaptative en 24h (recherche, après H-0011, fenêtre 2026-10-06 → 11-17, every=3)
+
+Base H-0011 : 72.93 (rang 125/257). Code : `research/models/param_vol.py` (`adapt`).
+
+| Variante | Score |
+|---|---|
+| eta × (court/long)^0.25 (`ratio`, pow 0.5) | 74.05 |
+| eta × (court/long)^0.5 (pow 1.0) | 77.58 |
+| eta × (court/long)^-0.25 (pow -0.5) | 73.07 |
+| eta × (court/long)^-0.5 (pow -1.0) | 74.5 |
+| pow -0.5, eta 0.35 | 73.82 |
+| eta = k × std(log var journalière, 14 j) (`vov`), k = 0.7 / 1.0 / 1.4 | 75.26 / 75.92 / 88.16 |
+| multiplicateur tiré des erreurs de prévision empiriques du contexte (`emp`), échelle 1.0 / 0.7 / 0.5 | 76.97 / 79.09 / 80.57 |
+| `emp`, scale 1.0 | 85.09 |
+
+Conclusion : aucun gain. Un eta constant de 0.45 reste le meilleur ; l'adaptation ajoute surtout du bruit.
+Les erreurs empiriques sont trop larges : 30 jours de contexte contiennent les krachs de novembre, ce qui élargit les jours calmes, là où on perd déjà.
