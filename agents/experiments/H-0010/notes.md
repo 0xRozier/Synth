@@ -42,3 +42,15 @@ Réglage : recherche coordonnée sur la fenêtre **train** 2026-11-04→17 (avan
    - Le harnais officiel de synth-lib le fournit aux candidats. Il est daté : seules les dates déjà publiées sont visibles, donc pas de lookahead.
    - Notre juge ne le fournit pas : il faut modifier `agents/eval/`, ce qui demande l'accord de l'humain.
    - Les sources CPI, emploi, PPI, etc. (FRED) demandent une clé API gratuite. FOMC et EIA sont accessibles.
+
+## Suite (même session) : le régime domine en 24h
+- Grille de robustesse sur les deux moitiés de train (`research/robust_grid.py`) :
+  - **toutes** les configurations sont environ 255ᵉ du 4 au 10/11 et environ 1ʳᵉ du 10 au 17/11 ;
+  - le rang 24h dépend donc de la période, pas des paramètres.
+- Jour par jour :
+  - les krachs des 13 et 14/11 (BTC −4,5 % et −6,3 %) écrasent le champ : écart de −207 et −429 en notre faveur ;
+  - les jours calmes après un choc (6 et 7/11) nous font perdre : nous sommes trop larges, ×1,24 et ×1,84 ;
+  - les 8, 13 et 14/11, nous sommes trop étroits (×0,61 à ×0,84).
+- Raccourcir la mémoire longue (1 à 3 jours) dégrade la première moitié de train.
+- **Conclusion :** 13 jours de 24h ne suffisent pas à apprendre une règle de régime stable. Le bon rang sur train venait de deux jours de krach. Dev n'en contient pas.
+- **Calendrier :** les sources sans clé (NYSE, FOMC, EIA) n'apportent aucun événement utile à la crypto en novembre. Il faudrait FRED (clé gratuite).
