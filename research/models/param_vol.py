@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 DEFAULTS = dict(context_days=14, hl_short=240, long_days=7, tau=360, shrink=0.3, eta=0.0, nu=0, scale=1.0,
-                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0)
+                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5)
 P = {**DEFAULTS, **json.loads(os.environ.get("PARAMS", "{}"))}
 CONTEXT_DAYS = int(P["context_days"])
 
@@ -127,6 +127,11 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
     short = float(s.ewm(halflife=p["hl_short"]).mean().iloc[-1])
     long_n = int(p["long_days"] * 1440)
     long = float(d2[-long_n:].mean())
+    if p["long_est"] == "median_daily":
+        nd = max(int(p["long_days"]), 1)
+        days = [d2[len(d2) - (i + 1) * 1440: len(d2) - i * 1440].mean() for i in range(nd) if len(d2) >= (i + 1) * 1440]
+        if days:
+            long = float(np.quantile(days, p["long_q"]))
     n = time_increment // 60
     steps = time_length // time_increment
     t0 = pd.Timestamp(start_time)

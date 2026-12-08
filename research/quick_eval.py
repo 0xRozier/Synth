@@ -37,9 +37,11 @@ logging.disable(logging.WARNING)
 
 def field_scores(comp, asset: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
     slug = "crypto-1h" if comp.time_length == 3600 else "crypto-24h"
-    root = DATA / "offline_field" / "miner_scores" / slug / asset
-    frames = [pd.read_parquet(p, columns=["miner_uid", "crps", "start_time"]) for p in sorted(root.glob("*.parquet"))]
-    df = pd.concat(frames)
+    frames = []
+    for base in ("offline_field", "research_field"):
+        root = DATA / base / "miner_scores" / slug / asset
+        frames += [pd.read_parquet(p, columns=["miner_uid", "crps", "start_time"]) for p in sorted(root.glob("*.parquet"))]
+    df = pd.concat(frames).drop_duplicates(["miner_uid", "start_time"])
     df["start_time"] = pd.to_datetime(df["start_time"], utc=True)
     return df[(df.start_time >= start) & (df.start_time < end)]
 
