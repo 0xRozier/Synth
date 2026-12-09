@@ -48,16 +48,17 @@ def field_scores(comp, asset: str, start: pd.Timestamp, end: pd.Timestamp) -> pd
 
 
 _W: dict = {}
+_DAY_VIEWS: dict = {}
 
 
-def _init(model_path: str, asset: str, comp_key: str, lo: str, hi: str):
+def _init(model_path: str, asset: str, comp_key: str, lo: str, hi: str, day_views: dict | None = None):
     comp = COMPS[comp_key]
     mod = load_module(Path(model_path))
     days = context_days_of(mod)
     frame = load_minute_prices(DATA / "market_data", asset, pd.Timestamp(lo) - pd.Timedelta(days=days + 1),
                                pd.Timestamp(hi) + pd.Timedelta(days=2))
     frame = frame.set_index("timestamp") if "timestamp" in frame.columns else frame
-    _W.update(mod=mod, days=days, frame=frame, comp=comp, asset=asset, cross={})
+    _W.update(mod=mod, days=days, frame=frame, comp=comp, asset=asset, cross={}, day_views=day_views or {})
     # RESEARCH ONLY (XASSET=A,B,...): give the model the other assets' context, cut at the same instant
     # by the same context_slice. The judge's contract passes only the requested asset's prices.
     for other in [a for a in os.environ.get("XASSET", "").split(",") if a and a != asset]:
@@ -69,6 +70,8 @@ def _init(model_path: str, asset: str, comp_key: str, lo: str, hi: str):
 def _score_one(t: pd.Timestamp) -> tuple[pd.Timestamp, float]:
     comp, frame = _W["comp"], _W["frame"]
     ctx = context_slice(frame, t, comp.time_length, _W["days"])
+    if _W.get("day_views") and t.strftime("%Y-%m-%d") in _W["day_views"]:
+        os.environ["SYNTH_BENCHMARK_CALENDAR"] = _W["day_views"][t.strftime("%Y-%m-%d")]
     if _W["cross"]:
         _W["mod"].CROSS = {a: context_slice(f, t, comp.time_length, _W["days"]) for a, f in _W["cross"].items()}
     out = _W["mod"].simulate(_W["asset"], t.isoformat(), comp.time_increment, comp.time_length, 1000, context_prices=ctx)
@@ -97,12 +100,19 @@ def evaluate(model: str, comp_key: str, assets: list[str], start: str, end: str,
         view_path.parent.mkdir(parents=True, exist_ok=True)
         known_at(read_ledger(ledger), lo - pd.Timedelta(days=2)).to_parquet(view_path, index=False)
         _os.environ[CALENDAR_ENV] = str(view_path)
+        # one view per prompt day, known 2 days before that day (a 6-week window with a single view
+        # would hide every event whose as_of falls inside the window; the judge's windows are 1 week)
+        led = read_ledger(ledger)
+        for day in pd.date_range(lo.normalize(), hi.normalize(), freq="1D"):
+            vp = DATA / "work" / f"calendar_day_{day:%Y-%m-%d}.parquet"
+            known_at(led, day - pd.Timedelta(days=2)).to_parquet(vp, index=False)
+            _DAY_VIEWS[day.strftime("%Y-%m-%d")] = str(vp)
     report = {}
     all_ours, all_field, dumps = [], [], []
     for asset in assets:
         fs = field_scores(comp, asset, lo, hi)
         times = sorted(fs.start_time.unique())[::every]
-        with ProcessPoolExecutor(workers, initializer=_init, initargs=(model, asset, comp_key, str(lo), str(hi))) as ex:
+        with ProcessPoolExecutor(workers, initializer=_init, initargs=(model, asset, comp_key, str(lo), str(hi), dict(_DAY_VIEWS))) as ex:
             ours = dict(ex.map(_score_one, times, chunksize=4))
         rows = []
         for t in times:

@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 DEFAULTS = dict(context_days=14, hl_short=240, long_days=7, tau=360, shrink=0.3, eta=0.0, nu=0, scale=1.0,
-                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0, xw=0.0, x_hl=0, mix=None, mix_w=0.0, mix_mode="paths", tz="UTC", us_k=0.0, us_decay=5.0, us_times="510,570,600", us_pre=0.0)
+                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0, xw=0.0, x_hl=0, mix=None, mix_w=0.0, mix_mode="paths", tz="UTC", us_k=0.0, us_decay=5.0, us_times="510,570,600", us_pre=0.0, us_est=0.0, us_win=15, dow_scale=None, align="end", ev_mult=None)
 P = {**DEFAULTS, **json.loads(os.environ.get("PARAMS", "{}"))}
 CONTEXT_DAYS = int(P["context_days"])
 
@@ -53,18 +53,21 @@ def event_factor(asset, t0, steps, n, p):
     path = os.environ.get("SYNTH_BENCHMARK_CALENDAR")
     if not path or not os.path.exists(path):
         return fac
-    if _VIEW is None:
+    if _VIEW is None or _VIEW[0] != path:  # reload when the calendar view changes (research per-day views)
         v = pd.read_parquet(path)
-        _VIEW = v.assign(time_utc=pd.to_datetime(v["time_utc"], utc=True))
-    v = _VIEW
+        _VIEW = (path, v.assign(time_utc=pd.to_datetime(v["time_utc"], utc=True)))
+    v = _VIEW[1]
     mask = v["scope"].map(lambda s: s == "all" or asset in str(s).split(","))
     horizon_end = t0 + pd.Timedelta(minutes=steps * n)
-    ev = v.loc[mask & (v.time_utc > t0 - pd.Timedelta(hours=3)) & (v.time_utc < horizon_end), "time_utc"]
-    mids = np.arange(steps) * n + n / 2.0
-    for et in ev:
+    sel = v.loc[mask & (v.time_utc > t0 - pd.Timedelta(hours=3)) & (v.time_utc < horizon_end)]
+    ev = sel["time_utc"]
+    kmul = [(p["ev_mult"] or {}).get(str(e), 1.0) for e in sel["event"]] if "event" in sel else [1.0] * len(sel)
+    # step j covers (j*n, (j+1)*n] minutes after t0: an event at minute e falls in the step that ends at or after e
+    mids = np.arange(steps) * n + (n if p.get("align", "end") == "end" else n / 2.0)
+    for et, km in zip(ev, kmul):
         dt = mids - (et - t0).total_seconds() / 60.0  # minutes after the event
         after = dt >= 0
-        fac = fac + np.where(after, p["ev_k"] * np.exp(-np.maximum(dt, 0) / p["ev_decay"]), 0.0)
+        fac = fac + np.where(after, km * p["ev_k"] * np.exp(-np.maximum(dt, 0) / p["ev_decay"]), 0.0)
         fac = fac + np.where((dt < 0) & (dt > -15), p["ev_pre"], 0.0)
     return fac
 
@@ -73,14 +76,18 @@ def us_factor(t0, steps, n, p):
     """Variance multiplier for recurring US weekday times (minutes after midnight New York time,
     e.g. 510 = 8:30 data releases, 570 = 9:30 NYSE open, 600 = 10:00 releases)."""
     fac = np.ones(steps)
-    mids = np.arange(steps) * n + n / 2.0
+    mids = np.arange(steps) * n + (n if p.get("align", "end") == "end" else n / 2.0)
     ny = t0.tz_convert("America/New_York")
     for dd in (-1, 0, 1, 2):
         day = (ny + pd.Timedelta(days=dd)).normalize()
         if day.dayofweek >= 5:
             continue
-        for m in [int(x) for x in str(p["us_times"]).split(",") if x]:
-            et = day + pd.Timedelta(minutes=m)
+        for spec in [x for x in str(p["us_times"]).split(",") if x]:
+            # "570" every weekday, "510@3" only that weekday (0 = Monday)
+            m, _, dw = spec.partition("@")
+            if dw and int(dw) != day.dayofweek:
+                continue
+            et = day + pd.Timedelta(minutes=int(m))
             dt = mids - (et - ny).total_seconds() / 60.0
             fac = fac + np.where(dt >= 0, p["us_k"] * np.exp(-np.maximum(dt, 0) / p["us_decay"]), 0.0)
             fac = fac + np.where((dt < 0) & (dt > -10), p["us_pre"], 0.0)
@@ -206,9 +213,28 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
         fac[j] = prof[kk].mean()
     if p["ev_k"] > 0:
         fac = fac * event_factor(asset_of(p), t0, steps, n, p)
+    if p["us_est"] > 0:
+        # in-context size of the bump: deseasonalized variance in the us_win minutes after each anchor
+        # (weekdays, New York time) over the weekday mean, mapped to the k of an exponential decay
+        ny = r.index.tz_convert("America/New_York")
+        m_ny = np.asarray(ny.hour * 60 + ny.minute)
+        wd = np.asarray(ny.dayofweek < 5)
+        hit = np.zeros(len(d2), bool)
+        for spec in [x for x in str(p["us_times"]).split(",") if x]:
+            m0 = int(spec.partition("@")[0])
+            hit |= wd & (m_ny >= m0) & (m_ny < m0 + p["us_win"])
+        if hit.sum() > 60 and wd.sum() > 0:
+            excess = d2[hit].mean() / d2[wd & ~hit].mean() - 1.0
+            w = p["us_win"]
+            mean_bump = p["us_decay"] / w * (1 - np.exp(-w / p["us_decay"]))  # average of exp(-t/d) over the window
+            k_est = max(excess, 0.0) / mean_bump
+            p = {**p, "us_k": (1 - p["us_est"]) * p["us_k"] + p["us_est"] * k_est}
+        STATE["us_k"] = p["us_k"]
     if p["us_k"] > 0:
         fac = fac * us_factor(t0, steps, n, p)
     sc = p.get("scale_" + asset_of(p), p["scale"])
+    if p["dow_scale"]:
+        sc = sc * p["dow_scale"].get(str(t0.dayofweek), 1.0)
     var = level * fac * n * sc ** 2
     if p["adapt"] == "emp":
         # empirical forecast errors on the context: forecast at tau (same formula, deseasonalized)
