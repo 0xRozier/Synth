@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 DEFAULTS = dict(context_days=14, hl_short=240, long_days=7, tau=360, shrink=0.3, eta=0.0, nu=0, scale=1.0,
-                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0, xw=0.0, x_hl=0, mix=None, mix_w=0.0, mix_mode="paths")
+                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0, xw=0.0, x_hl=0, mix=None, mix_w=0.0, mix_mode="paths", tz="UTC", us_k=0.0, us_decay=5.0, us_times="510,570,600", us_pre=0.0)
 P = {**DEFAULTS, **json.loads(os.environ.get("PARAMS", "{}"))}
 CONTEXT_DAYS = int(P["context_days"])
 
@@ -66,6 +66,24 @@ def event_factor(asset, t0, steps, n, p):
         after = dt >= 0
         fac = fac + np.where(after, p["ev_k"] * np.exp(-np.maximum(dt, 0) / p["ev_decay"]), 0.0)
         fac = fac + np.where((dt < 0) & (dt > -15), p["ev_pre"], 0.0)
+    return fac
+
+
+def us_factor(t0, steps, n, p):
+    """Variance multiplier for recurring US weekday times (minutes after midnight New York time,
+    e.g. 510 = 8:30 data releases, 570 = 9:30 NYSE open, 600 = 10:00 releases)."""
+    fac = np.ones(steps)
+    mids = np.arange(steps) * n + n / 2.0
+    ny = t0.tz_convert("America/New_York")
+    for dd in (-1, 0, 1, 2):
+        day = (ny + pd.Timedelta(days=dd)).normalize()
+        if day.dayofweek >= 5:
+            continue
+        for m in [int(x) for x in str(p["us_times"]).split(",") if x]:
+            et = day + pd.Timedelta(minutes=m)
+            dt = mids - (et - ny).total_seconds() / 60.0
+            fac = fac + np.where(dt >= 0, p["us_k"] * np.exp(-np.maximum(dt, 0) / p["us_decay"]), 0.0)
+            fac = fac + np.where((dt < 0) & (dt > -10), p["us_pre"], 0.0)
     return fac
 
 
@@ -117,9 +135,10 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
         k = (idx_minutes_of_day // p["bucket"]).astype(int) % nb
         return k + (nb * weekend.astype(int) if p["wk"] else 0)
 
-    mod = np.asarray(r.index.hour * 60 + r.index.minute)
-    wkd = np.asarray(r.index.dayofweek >= 5)
-    hours = np.asarray(r.index.hour)
+    li = r.index.tz_convert(p["tz"]) if p["tz"] != "UTC" else r.index  # local clock for the intraday profile
+    mod = np.asarray(li.hour * 60 + li.minute)
+    wkd = np.asarray(li.dayofweek >= 5)
+    hours = np.asarray(li.hour)
     nk = nb * (2 if p["wk"] else 1)
     if p["season"] and len(r2) > 3 * 1440:
         hprof = np.array([r2[hours == h].mean() if (hours == h).any() else base for h in range(24)]) / base
@@ -159,6 +178,13 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
         days = [d2[len(d2) - (i + 1) * 1440: len(d2) - i * 1440].mean() for i in range(nd) if len(d2) >= (i + 1) * 1440]
         if days:
             long = float(np.quantile(days, p["long_q"]))
+    elif p["long_est"] == "geo":
+        # geometric mean of daily variances: a single shock day pulls it less than the arithmetic mean
+        nd = max(int(p["long_days"]), 1)
+        days = [d2[len(d2) - (i + 1) * 1440: len(d2) - i * 1440].mean() for i in range(nd) if len(d2) >= (i + 1) * 1440]
+        days = [x for x in days if x > 0]
+        if days:
+            long = float(np.exp(np.mean(np.log(days))))
     n = time_increment // 60
     steps = time_length // time_increment
     t0 = pd.Timestamp(start_time)
@@ -175,10 +201,13 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
     fac = np.empty(steps)
     for j in range(steps):
         ts = t0 + pd.to_timedelta(np.arange(j * n, (j + 1) * n) + 1, unit="min")
+        ts = ts.tz_convert(p["tz"]) if p["tz"] != "UTC" else ts
         kk = keys(np.asarray(ts.hour * 60 + ts.minute), np.asarray(ts.dayofweek >= 5))
         fac[j] = prof[kk].mean()
     if p["ev_k"] > 0:
         fac = fac * event_factor(asset_of(p), t0, steps, n, p)
+    if p["us_k"] > 0:
+        fac = fac * us_factor(t0, steps, n, p)
     sc = p.get("scale_" + asset_of(p), p["scale"])
     var = level * fac * n * sc ** 2
     if p["adapt"] == "emp":
