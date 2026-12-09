@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 DEFAULTS = dict(context_days=14, hl_short=240, long_days=7, tau=360, shrink=0.3, eta=0.0, nu=0, scale=1.0,
-                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0)
+                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0, xw=0.0, x_hl=0)
 P = {**DEFAULTS, **json.loads(os.environ.get("PARAMS", "{}"))}
 CONTEXT_DAYS = int(P["context_days"])
 
@@ -70,6 +70,7 @@ def event_factor(asset, t0, steps, n, p):
 
 
 STATE: dict = {}
+CROSS: dict = {}  # research only: other assets' contexts, set by research/quick_eval.py (XASSET)
 
 
 def eta_of(p):
@@ -141,6 +142,18 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
     short = float(s.ewm(halflife=p["hl_short"]).mean().iloc[-1])
     long_n = int(p["long_days"] * 1440)
     long = float(d2[-long_n:].mean())
+    if p.get("x_hl"):
+        STATE["xratio"] = float(s.ewm(halflife=p["x_hl"]).mean().iloc[-1]) / long if long > 0 else 1.0
+    if p["xw"] > 0 and CROSS and not p.get("_nocross"):
+        lr = []
+        for a, cx in CROSS.items():
+            vol_profile(cx, start_time, time_increment, time_length,
+                        {**p, "_asset": a, "_nocross": True, "ev_k": 0.0, "adapt": "none"})
+            x = STATE.get("xratio") if p.get("x_hl") else STATE.get("ratio")
+            if x and np.isfinite(x) and x > 0:
+                lr.append(np.log(x))
+        if lr and long > 0 and short > 0:
+            short = long * float(np.exp((1 - p["xw"]) * np.log(short / long) + p["xw"] * np.mean(lr)))
     if p["long_est"] == "median_daily":
         nd = max(int(p["long_days"]), 1)
         days = [d2[len(d2) - (i + 1) * 1440: len(d2) - i * 1440].mean() for i in range(nd) if len(d2) >= (i + 1) * 1440]

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import os
 import io
 import logging
 import sys
@@ -56,12 +57,20 @@ def _init(model_path: str, asset: str, comp_key: str, lo: str, hi: str):
     frame = load_minute_prices(DATA / "market_data", asset, pd.Timestamp(lo) - pd.Timedelta(days=days + 1),
                                pd.Timestamp(hi) + pd.Timedelta(days=2))
     frame = frame.set_index("timestamp") if "timestamp" in frame.columns else frame
-    _W.update(mod=mod, days=days, frame=frame, comp=comp, asset=asset)
+    _W.update(mod=mod, days=days, frame=frame, comp=comp, asset=asset, cross={})
+    # RESEARCH ONLY (XASSET=A,B,...): give the model the other assets' context, cut at the same instant
+    # by the same context_slice. The judge's contract passes only the requested asset's prices.
+    for other in [a for a in os.environ.get("XASSET", "").split(",") if a and a != asset]:
+        f = load_minute_prices(DATA / "market_data", other, pd.Timestamp(lo) - pd.Timedelta(days=days + 1),
+                               pd.Timestamp(hi) + pd.Timedelta(days=2))
+        _W["cross"][other] = f.set_index("timestamp") if "timestamp" in f.columns else f
 
 
 def _score_one(t: pd.Timestamp) -> tuple[pd.Timestamp, float]:
     comp, frame = _W["comp"], _W["frame"]
     ctx = context_slice(frame, t, comp.time_length, _W["days"])
+    if _W["cross"]:
+        _W["mod"].CROSS = {a: context_slice(f, t, comp.time_length, _W["days"]) for a, f in _W["cross"].items()}
     out = _W["mod"].simulate(_W["asset"], t.isoformat(), comp.time_increment, comp.time_length, 1000, context_prices=ctx)
     paths = np.asarray(out[2:], dtype="float32").astype(float)
     step = comp.time_increment // 60
