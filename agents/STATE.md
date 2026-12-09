@@ -6,11 +6,12 @@
 <!-- agentctl:best:start -->
 | Rang | Hypothèse | Score | Verdict | Date |
 |---|---|---|---|---|
-| 1 | H-0017 Profil minute-de-l'heure (dent de scie), trajectoires antithétiques et multiplicateurs de vol stratifiés | 6.14 | improved | 2026-12-09T16:19:05Z |
-| 2 | H-0016 Correctif d'alignement des bosses d'événements (étape qui se termine à l'événement) + amplitude par type d'événement en 1h | 3.246 | no_gain | 2026-12-09T15:41:43Z |
-| 3 | H-0015 Bosses de variance récurrentes à 9:30 et 10:00 heure de New York (jours ouvrés), 24h et 1h | 2.653 | improved | 2026-12-09T11:37:42Z |
-| 4 | H-0012 Calendrier d'événements macro (FRED, FOMC) dans la vol : bosse de variance après chaque publication | 1.307 | improved | 2026-12-09T08:48:50Z |
-| 5 | H-0014 1h : mélange de distributions, 75 % prévision courante, 25 % prévision lente (7 j) | 1.054 | no_gain | 2026-12-09T10:13:58Z |
+| 1 | H-0018 Mélange de trajectoires : 60 % H-0017, 40 % champion public gemini-4-argon (autoquant, MIT) | 6.396 | no_gain | 2026-12-09T17:52:05Z |
+| 2 | H-0017 Profil minute-de-l'heure (dent de scie), trajectoires antithétiques et multiplicateurs de vol stratifiés | 6.14 | improved | 2026-12-09T16:19:05Z |
+| 3 | H-0016 Correctif d'alignement des bosses d'événements (étape qui se termine à l'événement) + amplitude par type d'événement en 1h | 3.246 | no_gain | 2026-12-09T15:41:43Z |
+| 4 | H-0015 Bosses de variance récurrentes à 9:30 et 10:00 heure de New York (jours ouvrés), 24h et 1h | 2.653 | improved | 2026-12-09T11:37:42Z |
+| 5 | H-0012 Calendrier d'événements macro (FRED, FOMC) dans la vol : bosse de variance après chaque publication | 1.307 | improved | 2026-12-09T08:48:50Z |
+| 6 | H-0014 1h : mélange de distributions, 75 % prévision courante, 25 % prévision lente (7 j) | 1.054 | no_gain | 2026-12-09T10:13:58Z |
 <!-- agentctl:best:end -->
 
 ## Leader on-chain
@@ -30,3 +31,4 @@ _(Rempli par la veille : uid, part d'incentive, depuis quand, score public si di
 - 2026-12-09 : holdout H-0015 (11-24 → 11-27, sur demande de l'humain) : 11.067 contre 0.011 (H-0001). 24h rang moyen par round 115/257 (au-dessus de la médiane), 1h 216.
 - 2026-12-09 : H-0016 (correctif d'alignement des bosses d'événements à la minute près + amplitude par type en 1h) : dev 3.246 contre 2.653 (H-0015), meilleur score mais sous le seuil de +1.0. Bug de recherche corrigé : quick_eval ne voyait que 3 des 10 événements macro (vue unique du calendrier).
 - 2026-12-09 : H-0017 (profil minute-de-l'heure, antithétique, stratifié ; idées du rapport public gemini-4-argon/autoquant) : dev 6.14, meilleur résultat (24h rang 112, 1h rang 235). Recherche 24h 63.95 (rang 2), 1h 32.30.
+- 2026-12-09 : H-0018 (mélange 60 % H-0017 / 40 % champion public gemini-4-argon) : recherche 24h 58.81 (rang 1), 1h 31.94 (rang 124) ; dev 6.396 contre 6.14 (1h mieux, reward 24h moins bon). Holdout à faire (budget du jour épuisé).
