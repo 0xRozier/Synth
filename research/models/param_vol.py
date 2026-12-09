@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 DEFAULTS = dict(context_days=14, hl_short=240, long_days=7, tau=360, shrink=0.3, eta=0.0, nu=0, scale=1.0,
-                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0, xw=0.0, x_hl=0, mix=None, mix_w=0.0, mix_mode="paths", tz="UTC", us_k=0.0, us_decay=5.0, us_times="510,570,600", us_pre=0.0, us_est=0.0, us_win=15, dow_scale=None, align="end", ev_mult=None, moh=0.0, moh_back=False, moh_period=30, strat=False, anti=False)
+                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0, xw=0.0, x_hl=0, mix=None, mix_w=0.0, mix_mode="paths", tz="UTC", us_k=0.0, us_decay=5.0, us_times="510,570,600", us_pre=0.0, us_est=0.0, us_win=15, dow_scale=None, align="end", ev_mult=None, moh=0.0, moh_back=False, moh_period=30, strat=False, anti=False, fwd_pow=1.0, back_ev=0.0, eta_tot=1.0, sig_step=0.0)
 P = {**DEFAULTS, **json.loads(os.environ.get("PARAMS", "{}"))}
 CONTEXT_DAYS = int(P["context_days"])
 
@@ -94,6 +94,42 @@ def us_factor(t0, steps, n, p):
     return fac
 
 
+def past_event_factor(asset, idx, p):
+    """Variance multiplier at past minutes idx (each minute covers (ts - 1 min, ts]) from calendar events and
+    the recurring US weekday times, with the same kernels as the forward bumps."""
+    fac = np.ones(len(idx))
+    if len(idx) == 0:
+        return fac
+    tmin = idx.asi8 // 60_000_000_000 if idx.asi8[0] > 1e17 else idx.asi8 // 60_000_000
+    path = os.environ.get("SYNTH_BENCHMARK_CALENDAR")
+    evs = []
+    if p["ev_k"] > 0 and path and os.path.exists(path):
+        v = pd.read_parquet(path)
+        v = v.assign(time_utc=pd.to_datetime(v["time_utc"], utc=True))
+        m = v["scope"].map(lambda sc: sc == "all" or asset in str(sc).split(","))
+        v = v[m & (v.time_utc >= idx[0] - pd.Timedelta(hours=3)) & (v.time_utc <= idx[-1])]
+        for et, e in zip(v.time_utc, v.event):
+            evs.append((et, (p["ev_mult"] or {}).get(str(e), 1.0) * p["ev_k"], p["ev_decay"]))
+    if p["us_k"] > 0:
+        d0 = idx[0].tz_convert("America/New_York").date()
+        d1 = idx[-1].tz_convert("America/New_York").date()
+        for dd in pd.date_range(d0, d1, freq="1D"):
+            if dd.dayofweek >= 5:
+                continue
+            d = pd.Timestamp(dd.date()).tz_localize("America/New_York")  # local midnight, DST-safe
+            for spec in [x for x in str(p["us_times"]).split(",") if x]:
+                m0, _, dw = spec.partition("@")
+                if dw and int(dw) != d.dayofweek:
+                    continue
+                evs.append((d + pd.Timedelta(minutes=int(m0)), p["us_k"], p["us_decay"]))
+    for et, k, dec in evs:
+        e = et.value // 60_000_000_000
+        dt = (tmin - e).astype(float)
+        sel = (dt >= 0) & (dt < 10 * dec)
+        fac[sel] += k * np.exp(-dt[sel] / dec)
+    return fac
+
+
 STATE: dict = {}
 CROSS: dict = {}  # research only: other assets' contexts, set by research/quick_eval.py (XASSET)
 
@@ -164,6 +200,9 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
         k = keys(mod, wkd)
         prof = np.ones(nk)
     d2 = r2 / prof[k]
+    if p["back_ev"] > 0:
+        # remove scheduled-event bursts from the past so they do not inflate the recent level
+        d2 = d2 / (1 + p["back_ev"] * (past_event_factor(asset_of(p), r.index, p) - 1))
     moh_prof = None
     if p["moh"] > 0 and len(d2) > 2 * 1440:
         # minute-of-half-hour profile pooled over all hours (minute bucket of the return's end minute)
@@ -222,7 +261,7 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
         ts = t0 + pd.to_timedelta(np.arange(j * n, (j + 1) * n) + 1, unit="min")
         ts = ts.tz_convert(p["tz"]) if p["tz"] != "UTC" else ts
         kk = keys(np.asarray(ts.hour * 60 + ts.minute), np.asarray(ts.dayofweek >= 5))
-        fac[j] = prof[kk].mean()
+        fac[j] = (prof[kk] ** p["fwd_pow"]).mean()
     if moh_prof is not None:
         per = int(p["moh_period"])
         mf = np.empty(steps)
@@ -343,7 +382,15 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simu
         h = num_simulations // 2
         z[h: 2 * h] = -z[:h]
     sdm = sd if sd.ndim == 2 else sd[None, :]
+    if P["sig_step"] > 0:
+        ss = P["sig_step"]
+        mult = mult * np.exp(ss * rng.standard_normal((num_simulations, steps)) - ss ** 2 / 2)
     inc = z * sdm * mult
+    if P["eta_tot"] != 1.0:
+        # secant projection: rescale the cumulative move by eta_tot, spread over steps by variance weight
+        v = np.broadcast_to(sdm ** 2, inc.shape)
+        wgt = v / v.sum(axis=1, keepdims=True)
+        inc = inc + (P["eta_tot"] - 1) * wgt * inc.sum(axis=1, keepdims=True)
     inc -= 0.5 * (sdm * mult) ** 2  # martingale in price
     paths = last * np.exp(np.concatenate([np.zeros((num_simulations, 1)), np.cumsum(inc, axis=1)], axis=1))
     return (start_time, time_increment, *[p.tolist() for p in paths])
