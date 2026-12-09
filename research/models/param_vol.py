@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 DEFAULTS = dict(context_days=14, hl_short=240, long_days=7, tau=360, shrink=0.3, eta=0.0, nu=0, scale=1.0,
-                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0, xw=0.0, x_hl=0)
+                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0, xw=0.0, x_hl=0, mix=None, mix_w=0.0, mix_mode="paths")
 P = {**DEFAULTS, **json.loads(os.environ.get("PARAMS", "{}"))}
 CONTEXT_DAYS = int(P["context_days"])
 
@@ -209,7 +209,17 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
 def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simulations=1000, context_prices=None):
     sd, last = vol_profile(context_prices, start_time, time_increment, time_length, {**P, "_asset": asset})
     rng = _rng(asset, start_time)
-    steps = len(sd)
+    steps = sd.shape[-1]
+    if P["mix_w"] > 0 and P["mix"]:
+        # ensemble with a second vol forecast (same model, other parameters)
+        sd2, _ = vol_profile(context_prices, start_time, time_increment, time_length, {**P, **P["mix"], "_asset": asset})
+        if P["mix_mode"] == "var":
+            sd = np.sqrt((1 - P["mix_w"]) * sd ** 2 + P["mix_w"] * sd2 ** 2)
+        elif P["mix_mode"] == "log":
+            sd = np.exp((1 - P["mix_w"]) * np.log(sd) + P["mix_w"] * np.log(sd2))
+        else:  # mixture of distributions: a share mix_w of the paths follows the second forecast
+            k = int(round(P["mix_w"] * num_simulations))
+            sd = np.vstack([np.repeat(sd[None, :], num_simulations - k, 0), np.repeat(sd2[None, :], k, 0)])
     if P["nu"] and P["nu"] > 2:
         z = rng.standard_t(P["nu"], size=(num_simulations, steps)) * np.sqrt((P["nu"] - 2) / P["nu"])
     else:
@@ -247,7 +257,8 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simu
         for j in range(1, steps):
             x[:, j] = a * x[:, j - 1] + eps[:, j]
         mult = mult * np.exp(x - P["sv_std"] ** 2)  # E[exp(2x)] = exp(2 s^2): keeps variance unbiased
-    inc = z * sd[None, :] * mult
-    inc -= 0.5 * (sd[None, :] * mult) ** 2  # martingale in price
+    sdm = sd if sd.ndim == 2 else sd[None, :]
+    inc = z * sdm * mult
+    inc -= 0.5 * (sdm * mult) ** 2  # martingale in price
     paths = last * np.exp(np.concatenate([np.zeros((num_simulations, 1)), np.cumsum(inc, axis=1)], axis=1))
     return (start_time, time_increment, *[p.tolist() for p in paths])
