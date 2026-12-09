@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 DEFAULTS = dict(context_days=14, hl_short=240, long_days=7, tau=360, shrink=0.3, eta=0.0, nu=0, scale=1.0,
-                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0, xw=0.0, x_hl=0, mix=None, mix_w=0.0, mix_mode="paths", tz="UTC", us_k=0.0, us_decay=5.0, us_times="510,570,600", us_pre=0.0, us_est=0.0, us_win=15, dow_scale=None, align="end", ev_mult=None)
+                season=True, phi=0.0, est="cc", gk_w=1.0, clip=0.0, bucket=60, wk=False, shrink_fine=0.5, hl_fast=0, tau_fast=10, w_fast=1.0, sv_std=0.0, sv_hl=15.0, lvl="mix", eta_up=0.0, ev_k=0.0, ev_decay=30.0, ev_pre=0.0, long_est="mean", long_q=0.5, adapt="none", eta_pow=1.0, eta_min=0.05, eta_max=1.2, vov_days=14, emp_shrink=0.0, emp_scale=1.0, xw=0.0, x_hl=0, mix=None, mix_w=0.0, mix_mode="paths", tz="UTC", us_k=0.0, us_decay=5.0, us_times="510,570,600", us_pre=0.0, us_est=0.0, us_win=15, dow_scale=None, align="end", ev_mult=None, moh=0.0, moh_back=False, moh_period=30, strat=False, anti=False)
 P = {**DEFAULTS, **json.loads(os.environ.get("PARAMS", "{}"))}
 CONTEXT_DAYS = int(P["context_days"])
 
@@ -164,6 +164,18 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
         k = keys(mod, wkd)
         prof = np.ones(nk)
     d2 = r2 / prof[k]
+    moh_prof = None
+    if p["moh"] > 0 and len(d2) > 2 * 1440:
+        # minute-of-half-hour profile pooled over all hours (minute bucket of the return's end minute)
+        per = int(p["moh_period"])
+        mm = np.asarray(r.index.minute) % per
+        sums = np.bincount(mm, weights=np.minimum(d2, np.quantile(d2, 0.995)), minlength=per)
+        cnt = np.bincount(mm, minlength=per)
+        prof_m = sums / np.maximum(cnt, 1)
+        prof_m = prof_m / prof_m.mean()
+        moh_prof = (1 - p["moh"]) + p["moh"] * prof_m
+        if p["moh_back"]:
+            d2 = d2 / moh_prof[mm]
     s = pd.Series(d2)
     short = float(s.ewm(halflife=p["hl_short"]).mean().iloc[-1])
     long_n = int(p["long_days"] * 1440)
@@ -211,6 +223,13 @@ def vol_profile(context_prices, start_time, time_increment, time_length, p=P):
         ts = ts.tz_convert(p["tz"]) if p["tz"] != "UTC" else ts
         kk = keys(np.asarray(ts.hour * 60 + ts.minute), np.asarray(ts.dayofweek >= 5))
         fac[j] = prof[kk].mean()
+    if moh_prof is not None:
+        per = int(p["moh_period"])
+        mf = np.empty(steps)
+        for j in range(steps):
+            ts = t0 + pd.to_timedelta(np.arange(j * n, (j + 1) * n) + 1, unit="min")
+            mf[j] = moh_prof[np.asarray(ts.minute) % per].mean()
+        fac = fac * mf
     if p["ev_k"] > 0:
         fac = fac * event_factor(asset_of(p), t0, steps, n, p)
     if p["us_est"] > 0:
@@ -287,7 +306,14 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simu
         mult = np.sqrt(np.exp(draw) / np.mean(np.exp(lr)))
         eta = 0.0
     if eta > 0:
-        mult = np.exp(eta * rng.standard_normal((num_simulations, 1)) - eta ** 2 / 2)
+        if P["strat"]:
+            # stratified vol multipliers: one draw per quantile slice, randomly assigned to paths
+            from scipy.stats import norm
+            zq = norm.ppf((np.arange(num_simulations) + rng.random(num_simulations)) / num_simulations)
+            zz = rng.permutation(zq)[:, None]
+        else:
+            zz = rng.standard_normal((num_simulations, 1))
+        mult = np.exp(eta * zz - eta ** 2 / 2)
     elif not (P["adapt"] == "emp" and STATE.get("emp") is not None):
         mult = 1.0
     if P["phi"]:
@@ -312,6 +338,10 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simu
         for j in range(1, steps):
             x[:, j] = a * x[:, j - 1] + eps[:, j]
         mult = mult * np.exp(x - P["sv_std"] ** 2)  # E[exp(2x)] = exp(2 s^2): keeps variance unbiased
+    if P["anti"]:
+        # antithetic innovations: path i and path i + N/2 share |z| with opposite signs (zero-drift symmetry)
+        h = num_simulations // 2
+        z[h: 2 * h] = -z[:h]
     sdm = sd if sd.ndim == 2 else sd[None, :]
     inc = z * sdm * mult
     inc -= 0.5 * (sdm * mult) ** 2  # martingale in price
