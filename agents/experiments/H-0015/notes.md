@@ -25,3 +25,11 @@ Base H-0014. Les jours ouvrés, on multiplie la variance par 1 + us_k·exp(−mi
 **2.653** (verdict improved). Meilleur résultat jusqu'ici (H-0011 1.431, H-0012 1.307).
 - 24h : rang 152 (contre 211), reward_vs_top 0.0085.
 - 1h : rang 238 (contre 242), reward_vs_top 0.0446.
+
+## Holdout (lancé par la session principale en rôle orchestrateur, sur demande de l'humain, 2026-12-09)
+Fenêtre 2026-11-24 → 11-27 (3 jours, jamais utilisée pour le réglage). Score **11.067**, contre 0.011 pour la baseline H-0001.
+- 24h : rang final 232, reward_vs_top 0.0824, rang moyen sur les rounds 115.4/257 (meilleur 2).
+- 1h : rang final 230, reward_vs_top 0.1389, rang moyen sur les rounds 216.1 (meilleur 27).
+
+Le rang moyen par round en 24h (115) est au-dessus de la médiane du field (~128).
+Le rang final est plus mauvais parce que la moyenne lissée sur 10 jours (24h) et 5 jours (1h) remonte avant le début de la fenêtre de 3 jours. Sur ces jours, le candidat n'a pas de prédiction et est pénalisé. Ça vaut aussi pour la baseline.

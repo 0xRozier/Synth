@@ -25,3 +25,4 @@ _(Rempli par la veille : uid, part d'incentive, depuis quand, score public si di
 - 2026-12-09 : H-0013 (information inter-actifs en 1h, recherche seule) : aucun gain (36.26 → 36.18 au mieux, lead-lag |corr| ≤ 0.025). Abandonné.
 - 2026-12-09 : H-0014 (mélange 75/25 avec une prévision lente en 1h) : recherche 35.85 → 35.37, dev 1.054 contre 1.307 (H-0012). Non retenu.
 - 2026-12-09 : H-0015 (bosses de variance à 9:30/10:00 ET les jours ouvrés, 24h et 1h, + mélange 1h) : dev 2.653, meilleur résultat (24h rang 152, 1h rang 238). Recherche 24h 67.02 (rang 9), 1h 33.98.
+- 2026-12-09 : holdout H-0015 (11-24 → 11-27, sur demande de l'humain) : 11.067 contre 0.011 (H-0001). 24h rang moyen par round 115/257 (au-dessus de la médiane), 1h 216.
