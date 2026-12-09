@@ -6,9 +6,10 @@
 <!-- agentctl:best:start -->
 | Rang | Hypothèse | Score | Verdict | Date |
 |---|---|---|---|---|
-| 1 | H-0015 Bosses de variance récurrentes à 9:30 et 10:00 heure de New York (jours ouvrés), 24h et 1h | 2.653 | improved | 2026-12-09T11:37:42Z |
-| 2 | H-0012 Calendrier d'événements macro (FRED, FOMC) dans la vol : bosse de variance après chaque publication | 1.307 | improved | 2026-12-09T08:48:50Z |
-| 3 | H-0014 1h : mélange de distributions, 75 % prévision courante, 25 % prévision lente (7 j) | 1.054 | no_gain | 2026-12-09T10:13:58Z |
+| 1 | H-0016 Correctif d'alignement des bosses d'événements (étape qui se termine à l'événement) + amplitude par type d'événement en 1h | 3.246 | no_gain | 2026-12-09T15:41:43Z |
+| 2 | H-0015 Bosses de variance récurrentes à 9:30 et 10:00 heure de New York (jours ouvrés), 24h et 1h | 2.653 | improved | 2026-12-09T11:37:42Z |
+| 3 | H-0012 Calendrier d'événements macro (FRED, FOMC) dans la vol : bosse de variance après chaque publication | 1.307 | improved | 2026-12-09T08:48:50Z |
+| 4 | H-0014 1h : mélange de distributions, 75 % prévision courante, 25 % prévision lente (7 j) | 1.054 | no_gain | 2026-12-09T10:13:58Z |
 <!-- agentctl:best:end -->
 
 ## Leader on-chain
@@ -26,3 +27,4 @@ _(Rempli par la veille : uid, part d'incentive, depuis quand, score public si di
 - 2026-12-09 : H-0014 (mélange 75/25 avec une prévision lente en 1h) : recherche 35.85 → 35.37, dev 1.054 contre 1.307 (H-0012). Non retenu.
 - 2026-12-09 : H-0015 (bosses de variance à 9:30/10:00 ET les jours ouvrés, 24h et 1h, + mélange 1h) : dev 2.653, meilleur résultat (24h rang 152, 1h rang 238). Recherche 24h 67.02 (rang 9), 1h 33.98.
 - 2026-12-09 : holdout H-0015 (11-24 → 11-27, sur demande de l'humain) : 11.067 contre 0.011 (H-0001). 24h rang moyen par round 115/257 (au-dessus de la médiane), 1h 216.
+- 2026-12-09 : H-0016 (correctif d'alignement des bosses d'événements à la minute près + amplitude par type en 1h) : dev 3.246 contre 2.653 (H-0015), meilleur score mais sous le seuil de +1.0. Bug de recherche corrigé : quick_eval ne voyait que 3 des 10 événements macro (vue unique du calendrier).
