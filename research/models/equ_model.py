@@ -43,6 +43,8 @@ DEFAULTS = dict(
     nu=0,               # Student-t dof for increments (0 = Gaussian)
     scale=1.0,
     hol=True,           # NYSE holidays treated as their own day type
+    fri_h=0,            # Friday from this NY hour on uses the Saturday profile (0 = off)
+    wk_scale=1.0,       # extra variance multiplier on Saturday/Sunday steps
     min_prof=0.05,
     ern_k=0.0,          # variance bump after an earnings release (profile units), decaying over ern_decay min
     ern_decay=60,
@@ -85,6 +87,8 @@ def _day_type(local: pd.DatetimeIndex, p) -> np.ndarray:
     t = np.zeros(len(local), dtype=int)          # 0 trading day
     t[dow == 5] = 1                              # Saturday
     t[dow == 6] = 2                              # Sunday
+    if p["fri_h"]:  # Friday evening after fri_h (NY) behaves like the weekend
+        t[(dow == 4) & (np.asarray(local.hour) >= p["fri_h"])] = 1
     if p["hol"]:
         hol = np.asarray(pd.Index(local.strftime("%Y-%m-%d")).isin(NYSE_HOLIDAYS))
         t[hol & (dow < 5)] = 3
@@ -169,7 +173,10 @@ def vol_path(context_prices, start_time, time_increment, time_length, p=P, asset
     t0 = pd.Timestamp(start_time)
     t0 = t0.tz_localize("UTC") if t0.tzinfo is None else t0.tz_convert("UTC")
     ends = t0 + pd.to_timedelta((np.arange(steps) + 1) * n, unit="min")
-    fac = prof[_keys(pd.DatetimeIndex(ends), p)]
+    kf = _keys(pd.DatetimeIndex(ends), p)
+    fac = prof[kf]
+    if p["wk_scale"] != 1.0:
+        fac = np.where(np.isin(kf // nb, (1, 2)), fac * p["wk_scale"], fac)
     if p["ern_k"] and len(ern):
         endm = (np.arange(steps) + 1) * n
         for e in ern:

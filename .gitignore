@@ -7,3 +7,4 @@ agents/experiments/*/eval_output.json
 agents/experiments/*/holdout_output.json
 research/logs/
 research/logs_*.txt
+.venv-fm/
