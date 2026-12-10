@@ -1,0 +1,30 @@
+# H-0023 — H-0021 + saut de variance aux publications de résultats
+
+Le calendrier du juge contient depuis le 2026-12-10 les dates de résultats Nasdaq (NVDA, TSLA, AAPL,
+GOOGL, SPCX ; événement EARNINGS, connu 7 jours avant, ancré à 16:00 NY quand la séance n'est pas donnée).
+
+Changement : seul le modèle com-equ (equ_model.py) change. Après une publication concernant l'actif,
+la variance par pas reçoit un ajout `ern_k * exp(-(minutes depuis la publication) / ern_decay)`, en
+unités du profil saisonnier (moyenne 1). Retenu : ern_k = 400, ern_decay = 60 min, soit environ 17 jours
+de variance moyenne concentrés dans l'heure qui suit (≈ 4 écarts-types journaliers, l'ordre de grandeur
+d'un mouvement de résultats).
+
+## Recherche (quick_eval, com-equ, plus bas = mieux, rang /257)
+
+AAPLX + GOOGLX, 2026-10-10 → 11-17, 1 prompt sur 4 (2 publications : GOOGL 10-28, AAPL 11-02) :
+
+| ern_k | 0 | 20 | 60 | 150 | 400 | 800 | 1600 |
+|---|---|---|---|---|---|---|---|
+| score | 66.73 (r196) | 62.0 | 58.49 | 54.97 | **51.61 (r100)** | 50.6 (r95) | 51.98 |
+
+Variantes avec ern_k 150 : decay 20 → 60.36, decay 180 → 55.08, saut supplémentaire à l'ouverture
+suivante (ern_open 30) → 54.45, part argon 0.2 → 55.79. Exclure de l'estimation les 24 h après une
+publication passée (ern_excl 24, avec ern_k 20) → 63.74 contre 62.0 : rejeté.
+
+Contrôle hors réglage, TSLAX + SPCX, 2026-10-18 → 10-24, tous les prompts (publications SPCX 10-20, TSLA 10-21) :
+ern_k 0 → 149.0, 150 → **83.8 (rang 1)**, 400 → 104.5 (rang 2), 800 → 149.0.
+Par jour de publication (score moyen, médiane du terrain) : SPCX 10-20 583 → 149 (k=400), médiane 691 ;
+TSLAX 10-21 315 → 229, médiane 380. À k=800, TSLAX se dégrade (473) : trop large.
+
+Le meilleur k varie selon la publication (150 à 800) ; 400 est le compromis. Seulement 4 publications
+vues : le dev (NVDA 11-17, jamais utilisé pour régler) est le vrai test.

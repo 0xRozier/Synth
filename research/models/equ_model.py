@@ -44,6 +44,10 @@ DEFAULTS = dict(
     scale=1.0,
     hol=True,           # NYSE holidays treated as their own day type
     min_prof=0.05,
+    ern_k=0.0,          # variance bump after an earnings release (profile units), decaying over ern_decay min
+    ern_decay=60,
+    ern_excl=0,         # hours after past releases left out of the estimation (0 = off)
+    ern_open=0.0,       # extra bump at the next NYSE open after a release
     argon_w=0.0,        # RESEARCH: share of paths from the argon champion (research/external)
 )
 P = {**DEFAULTS, **json.loads(os.environ.get("EQU_PARAMS", "{}"))}
@@ -95,7 +99,25 @@ def _keys(stamps_utc: pd.DatetimeIndex, p) -> np.ndarray:
     return _day_type(local, p) * nb + b
 
 
-def vol_path(context_prices, start_time, time_increment, time_length, p=P):
+_VIEW = None
+
+
+def earnings_times(asset):
+    """Earnings release times for `asset` in the calendar view ($SYNTH_BENCHMARK_CALENDAR), UTC."""
+    global _VIEW
+    path = os.environ.get("SYNTH_BENCHMARK_CALENDAR")
+    if not path or not os.path.exists(path):
+        return pd.DatetimeIndex([], tz="UTC")
+    if _VIEW is None or _VIEW[0] != path:
+        v = pd.read_parquet(path)
+        _VIEW = (path, v.assign(time_utc=pd.to_datetime(v["time_utc"], utc=True)))
+    v = _VIEW[1]
+    sel = v[(v["event"] == "EARNINGS") & v["scope"].map(lambda s: asset in str(s).split(","))]
+    return pd.DatetimeIndex(sel["time_utc"])
+
+
+def vol_path(context_prices, start_time, time_increment, time_length, p=P, asset=""):
+    ern = earnings_times(asset) if asset else pd.DatetimeIndex([], tz="UTC")
     c = _closes(context_prices)
     last = float(c.iloc[-1])
     c5 = c.resample("5min", label="right", closed="right").last().dropna()
@@ -103,6 +125,11 @@ def vol_path(context_prices, start_time, time_increment, time_length, p=P):
     gap = r.index.to_series().diff().dt.total_seconds().fillna(300).to_numpy() / 300.0
     ok = (gap <= 1.01) & np.isfinite(r.to_numpy())
     r = r[ok]
+    if p["ern_excl"] and len(ern):  # drop the hours after past releases from the estimation
+        keep = np.ones(len(r), bool)
+        for e in ern:
+            keep &= ~((r.index > e) & (r.index <= e + pd.Timedelta(hours=p["ern_excl"])))
+        r = r[keep]
     v = r.to_numpy() ** 2 / 5.0                                     # per-minute variance sample
     cap = np.quantile(v, p["clip_q"]) if len(v) > 50 else np.inf
     vc = np.minimum(v, cap)
@@ -143,6 +170,18 @@ def vol_path(context_prices, start_time, time_increment, time_length, p=P):
     t0 = t0.tz_localize("UTC") if t0.tzinfo is None else t0.tz_convert("UTC")
     ends = t0 + pd.to_timedelta((np.arange(steps) + 1) * n, unit="min")
     fac = prof[_keys(pd.DatetimeIndex(ends), p)]
+    if p["ern_k"] and len(ern):
+        endm = (np.arange(steps) + 1) * n
+        for e in ern:
+            dt = endm - (e - t0).total_seconds() / 60.0
+            fac = fac + np.where(dt > 0, p["ern_k"] * np.exp(-np.maximum(dt - n, 0) / p["ern_decay"]), 0.0)
+            if p["ern_open"]:  # next NYSE open after the release
+                ny = e.tz_convert("America/New_York")
+                op = (ny.normalize() + pd.Timedelta(days=1, minutes=570))
+                while op.dayofweek >= 5:
+                    op += pd.Timedelta(days=1)
+                dto = endm - (op.tz_convert("UTC") - t0).total_seconds() / 60.0
+                fac = fac + np.where(dto > 0, p["ern_open"] * np.exp(-np.maximum(dto - n, 0) / 30.0), 0.0)
     mins = (np.arange(steps) + 0.5) * n
     level = long + (short - long) * np.exp(-mins / p["tau"])
     var = level * fac * n * p["scale"] ** 2
@@ -179,7 +218,7 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simu
 
 
 def _own(asset, start_time, time_increment, time_length, num_simulations, context_prices, p):
-    sd, last = vol_path(context_prices, start_time, time_increment, time_length, p)
+    sd, last = vol_path(context_prices, start_time, time_increment, time_length, p, asset)
     rng = _rng(asset, start_time)
     steps = len(sd)
     half = num_simulations // 2
