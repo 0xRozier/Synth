@@ -28,3 +28,25 @@ TSLAX 10-21 315 → 229, médiane 380. À k=800, TSLAX se dégrade (473) : trop 
 
 Le meilleur k varie selon la publication (150 à 800) ; 400 est le compromis. Seulement 4 publications
 vues : le dev (NVDA 11-17, jamais utilisé pour régler) est le vrai test.
+
+## Première évaluation dev invalide (bug du cache du juge)
+
+La première évaluation (5.126) a réutilisé les prédictions de H-0021 : le juge nomme son cache
+`cand_<sha256(modeling.py)>_<split>` et H-0023 ne modifiait que equ_model.py, avec un modeling.py
+identique à celui de H-0021. Les prédictions n'ont pas été régénérées. Contournement sans toucher au
+juge : une ligne de commentaire en tête de modeling.py, puis nouvelle évaluation (ci-dessous).
+Correction proposée à l'humain : clé de cache = hash de tout le dossier candidat + du ledger du calendrier.
+
+## Évaluation dev valide (2e passage)
+
+Score 5.19 (H-0021 : 5.126), verdict no_gain (gain < seuil +1.0).
+Seul NVDAX change (publication NVDA le 11-17, jamais utilisée pour régler) : rang moyen 135 → **116**.
+com-equ-24h : rang moyen par round 176.0 → 167.3, récompense vs top 0.0087 → 0.0106, rang final 196 → 195.
+Crypto inchangé. Gain réel mais petit sur dev, car une seule publication tombe dans la fenêtre.
+
+## Évaluation dev valide (2e passage)
+
+Score 5.19 (H-0021 : 5.126), verdict no_gain (gain < seuil +1.0).
+Seul NVDAX change (publication NVDA le 11-17, jamais utilisée pour régler) : rang moyen 135 → **116**.
+com-equ-24h : rang moyen par round 176.0 → 167.3, récompense vs top 0.0087 → 0.0106, rang final 196 → 195.
+Crypto inchangé. Gain réel mais petit sur dev, car une seule publication tombe dans la fenêtre.

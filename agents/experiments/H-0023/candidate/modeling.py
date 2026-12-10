@@ -1,3 +1,4 @@
+# H-0023 candidate (com-equ model with earnings bump). This line also keys the judge cache.
 """Candidate: H-0018 for crypto, plus a dedicated com-equ-24h model.
 
 com-equ-24h assets (XAU, SP500, WTIOIL, NVDAX, GOOGLX, TSLAX, AAPLX, SPCX) go to equ_model.py (seasonal

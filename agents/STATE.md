@@ -36,3 +36,4 @@ _(Rempli par la veille : uid, part d'incentive, depuis quand, score public si di
 - 2026-12-10 : H-0020 (autres champions autoquant en 3e composante) : aucun gain significatif. Trois champions non testés (artefacts pickle). Abandonné.
 
 - 2026-12-10 : juge étendu à com-equ-24h + HYPE (accord humain, eval.lock 3c8fb036). Dev : H-0021 (modèle com-equ dédié) 5.126 vs H-0022 (=H-0018) 4.852. Rangs H-0021 : crypto-24h 60, crypto-1h 213, com-equ-24h 196. Meilleur candidat : H-0021.
+- 2026-12-10 : calendrier + dates de résultats Nasdaq (accord humain, eval.lock ee2c4b49). H-0023 (saut de variance aux résultats) dev 5.19 vs 5.126 ; NVDAX 135 → 116. Bug du juge : cache keyé sur modeling.py seul (H-0023 avait d'abord reçu les prédictions de H-0021) ; contourné, correction proposée à l'humain. Meilleur candidat : H-0023.
