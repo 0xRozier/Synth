@@ -25,3 +25,12 @@ variantes comptent). Prix Binance via BINANCE_API_HOST=https://data-api.binance.
 1h, 1 prompt sur 3 (264 par actif) : référence 1485.9 ; scale 0.85 → 1487.2, 0.95 → 1485.4 ; hl_short 15 → 1486.9,
 60 → 1486.2 ; eta 0.45 → 1487.0 ; long_days 7 → 1486.2 ; tau 60 → 1487.0.
 Tous à ±0.1 % : les réglages 1h sont sur un plateau, le réglage fin est épuisé.
+
+## 4. Volatilité implicite Deribit (DVOL) comme signal 1h
+Données : DVOL minute par minute, BTC et ETH seulement (Deribit n'en publie pas pour SOL et XRP), API publique,
+2026-09-20 → 12-10 (data/external, non versionné). Diagnostic research/dvol_diag.py : erreur log(variance réalisée 1h /
+variance prévue par H-0017), prompts toutes les 2 h. Octobre (674) : R² passé 1h 0.026, niveau DVOL 0.004,
+variations DVOL 15/60/240 min 0.002, tout ensemble 0.042. Fin nov.–déc. (266) : variations DVOL 0.032.
+Estimé en octobre, appliqué à fin nov.–déc. : réduction de l'erreur quadratique −1.9 % (niveau), −0.4 % (niveau + variation 60 min),
++3.2 % (variations 15/60/240 min). Signal faible : ne justifie pas d'ajouter DVOL au juge pour l'instant.
+Funding Hyperliquid disponible (horaire, API publique) mais non testé.
