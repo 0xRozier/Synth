@@ -9,7 +9,7 @@ def _load(name, path):
     path = Path(path); sys.path.insert(0, str(path.parent))
     spec = importlib.util.spec_from_file_location(name, path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
 
-OURS = _load("h17", ROOT / "agents/experiments/H-0017/candidate/modeling.py")
+OURS = _load("h17", os.environ.get("OURS", ROOT / "agents/experiments/H-0017/candidate/modeling.py"))
 ARGON = _load("argon", ROOT / "research/external/argon_modeling.py")
 EXTRA = _load("extra", os.environ["EXTRA"]) if os.environ.get("EXTRA") else None
 CONTEXT_DAYS = 30

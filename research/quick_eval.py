@@ -107,6 +107,9 @@ def _score_one(t: pd.Timestamp) -> tuple[pd.Timestamp, float]:
     return t, float(crps)
 
 
+NOFIELD = bool(os.environ.get("NOFIELD"))
+
+
 def evaluate(model: str, comp_key: str, assets: list[str], start: str, end: str, every: int, workers: int, dump: str | None = None) -> dict:
     comp = COMPS[comp_key]
     lo, hi = pd.Timestamp(start, tz="UTC"), pd.Timestamp(end, tz="UTC")
@@ -129,6 +132,22 @@ def evaluate(model: str, comp_key: str, assets: list[str], start: str, end: str,
             _DAY_VIEWS[day.strftime("%Y-%m-%d")] = str(vp)
     report = {}
     all_ours, all_field, dumps = [], [], []
+    if NOFIELD:
+        # no field scores after 2026-11-27: score our own CRPS on a regular prompt grid, to compare variants
+        # with each other (ALL = geometric mean over assets of the mean raw CRPS; only ratios between runs matter)
+        cad = {86400: 60, 3600: 20}[comp.time_length] * every
+        grid = list(pd.date_range(lo, hi - pd.Timedelta(seconds=comp.time_length), freq=f"{cad}min"))
+        for asset in assets:
+            with ProcessPoolExecutor(workers, initializer=_init, initargs=(model, asset, comp_key, str(lo), str(hi), dict(_DAY_VIEWS))) as ex:
+                ours = dict(ex.map(_score_one, grid, chunksize=4))
+            v = np.array([x for x in ours.values() if x >= 0])
+            report[asset] = {"prompts": len(v), "failed": int(sum(x < 0 for x in ours.values())), "mean_crps": round(float(v.mean()), 4)}
+            if dump:
+                dumps.append(pd.DataFrame({"t": list(ours), "our_crps": list(ours.values()), "asset": asset}))
+        if dump:
+            pd.concat(dumps).to_parquet(dump)
+        report["ALL"] = {"geo_mean_crps": round(float(np.exp(np.mean([np.log(r["mean_crps"]) for r in report.values()]))), 4)}
+        return report
     for asset in assets:
         fs = field_scores(comp, asset, lo, hi)
         times = sorted(fs.start_time.unique())[::every]
