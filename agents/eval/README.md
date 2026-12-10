@@ -84,3 +84,10 @@ Vérifications faites sur ce résultat (BTC crypto-1h, dev) :
 - Le champ est très serré. Une volatilité bien calibrée et réactive est la première marche à franchir.
 
 Bruit : la graine est fixe, donc deux lancements du même candidat donnent le même score. La variance due à la graine n'a pas encore été mesurée. Avec 1 000 trajectoires, elle devrait être faible sur le CRPS moyen. En attendant de la mesurer, ne tiens pas pour significatif un écart de quelques places de rang.
+
+## Cache des prédictions
+
+Les prédictions d'un candidat sont gardées dans `data/work/cand_<clé>_<split>/` et réutilisées.
+La clé couvre tous les fichiers du candidat (pas seulement `modeling.py`, qui peut charger des modules
+voisins) et le ledger du calendrier. Avant le 2026-12-10 elle ne couvrait que `modeling.py` :
+H-0023 avait alors d'abord reçu les prédictions de H-0021.

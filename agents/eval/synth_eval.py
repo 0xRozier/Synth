@@ -231,13 +231,25 @@ def score(name: str, split: str, predictions: Path, log) -> dict:
             "per_competition": per_comp}
 
 
+def candidate_digest(candidate: Path) -> str:
+    """Key of the prediction cache: every file of the candidate (not only modeling.py, which may load
+    sibling modules) and the calendar ledger the candidate reads. Bytecode caches are left out."""
+    h = hashlib.sha256()
+    candidate = candidate.resolve()
+    files = sorted(f for f in candidate.rglob("*") if f.is_file() and "__pycache__" not in f.parts)
+    for f in files:
+        h.update(f.relative_to(candidate).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
+    if CALENDAR_LEDGER.exists():
+        h.update(b"calendar\0" + CALENDAR_LEDGER.read_bytes())
+    return h.hexdigest()[:12]
+
+
 def evaluate(candidate: Path, split: str, work: Path, log=print) -> dict:
     modeling = candidate / "modeling.py"
     if not modeling.exists():
         raise FileNotFoundError(f"{modeling} missing: a candidate is a directory with modeling.py exposing simulate()")
     prompts = prepare(split)
-    digest = hashlib.sha256(modeling.read_bytes()).hexdigest()[:12]
-    name = f"cand_{digest}_{split}"
+    name = f"cand_{candidate_digest(candidate)}_{split}"
     out = work / name
     generate(modeling.resolve(), split, prompts, out, log)
     result = score(name, split, out / "predictions", log)
