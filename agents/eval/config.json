@@ -1,13 +1,48 @@
 {
-  "competitions": ["crypto-24h", "crypto-1h"],
-  "assets": ["BTC", "ETH", "SOL", "XRP"],
+  "competitions": [
+    "crypto-24h",
+    "crypto-1h",
+    "com-equ-24h"
+  ],
+  "assets": {
+    "crypto-24h": [
+      "BTC",
+      "ETH",
+      "SOL",
+      "XRP",
+      "HYPE"
+    ],
+    "crypto-1h": [
+      "BTC",
+      "ETH",
+      "SOL",
+      "XRP",
+      "HYPE"
+    ],
+    "com-equ-24h": [
+      "XAU",
+      "SP500",
+      "WTIOIL",
+      "NVDAX",
+      "GOOGLX",
+      "TSLAX",
+      "AAPLX",
+      "SPCX"
+    ]
+  },
   "splits": {
-    "dev": {"start": "2026-11-17T00:00:00Z", "end": "2026-11-24T00:00:00Z"},
-    "holdout": {"start": "2026-11-24T00:00:00Z", "end": "2026-11-27T00:00:00Z"}
+    "dev": {
+      "start": "2026-11-17T00:00:00Z",
+      "end": "2026-11-24T00:00:00Z"
+    },
+    "holdout": {
+      "start": "2026-11-24T00:00:00Z",
+      "end": "2026-11-27T00:00:00Z"
+    }
   },
   "score_split": "dev",
   "seed": 20261208,
   "num_simulations": 1000,
   "price_history_start": "2026-10-15",
-  "notes": "Fenêtres antérieures au 2026-11-27 01:00 UTC : l'API publique de Synth ne publie plus les scores du field au-delà (constaté le 2026-12-08). HYPE et com-equ-24h exclus : Hyperliquid ne garde que ~3,5 jours de minutes, donc pas de contexte historique possible."
+  "notes": "Fenêtres antérieures au 2026-11-27 01:00 UTC : l'API publique de Synth ne publie plus les scores du field au-delà (constaté le 2026-12-08). HYPE et com-equ-24h ajoutés le 2026-12-10 à la demande de l'humain : Hyperliquid ne garde que ~3,5 jours de minutes, donc leur historique est reconstruit à partir des chemins réalisés archivés par l'API Synth (hl_history.py) : minute pour HYPE, 5 minutes pour com-equ (4 minutes sur 5 à NaN). Ces actifs sont scorés contre ces mêmes chemins réalisés."
 }

@@ -24,8 +24,14 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400,
 `agentctl evaluate <ID>` l'appelle avec `--split dev`. L'option `--split holdout` est réservée à l'orchestrateur.
 
 ## Ce qui est mesuré
-- **Compétitions** : `crypto-24h` (pas de 5 min, horizon 24 h) et `crypto-1h` (pas de 1 min, horizon 1 h).
-- **Actifs** : BTC, ETH, SOL et XRP.
+- **Compétitions** : `crypto-24h` (pas de 5 min, horizon 24 h), `crypto-1h` (pas de 1 min, horizon 1 h) et `com-equ-24h` (pas de 5 min, horizon 24 h).
+- **Actifs** (`config.json`, par compétition) :
+  - crypto : BTC, ETH, SOL, XRP, HYPE ;
+  - com-equ : XAU, SP500, WTIOIL, NVDAX, GOOGLX, TSLAX, AAPLX, SPCX.
+- **Prix des actifs Hyperliquid** (HYPE et tout com-equ) : Hyperliquid ne garde qu'environ 3,5 jours de minutes. `hl_history.py` reconstruit leur historique à partir des chemins réalisés que l'API Synth archive pour chaque question notée :
+  - HYPE : à la minute, à partir des chemins `crypto-1h` ;
+  - com-equ : toutes les 5 minutes seulement, à partir des chemins `com-equ-24h`. Les 4 autres minutes sont à NaN dans `context_prices`. En live, le mineur a toutes les minutes : le contexte du juge est plus grossier, et un candidat doit savoir lire des clôtures espacées (pondérer chaque rendement par son écart en minutes).
+  - Ces actifs sont notés contre ces mêmes chemins réalisés, c'est-à-dire la vérité du validateur. BTC, ETH, SOL et XRP restent notés contre les prix Binance locaux, comme avant.
 - **Questions** : on génère aux heures exactes où le validateur a posé ses questions, avec 1 000 trajectoires (comme le validateur). On démarre un horizon avant la fenêtre, pour que le candidat ne soit pas traité comme un mineur arrivé en retard.
 - **Score** :
   ```
@@ -44,7 +50,8 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400,
 
 ## Limites connues
 - **L'API publique de Synth ne publie plus les scores des autres mineurs après le 2026-11-27 à 01:00 UTC** (constaté le 2026-12-08). Les fenêtres sont donc figées avant cette date. Si l'API reprend, l'humain pourra avancer les fenêtres, puis lancer `lock-eval`.
-- **HYPE et `com-equ-24h` sont exclus**, parce que Hyperliquid ne garde qu'environ 3,5 jours d'historique minute et qu'on ne peut donc pas fournir de contexte. Le candidat et les autres mineurs sont agrégés sur les mêmes 4 actifs, ce qui garde la comparaison équitable. En live, un mineur doit quand même répondre sur tous les actifs.
+- **HYPE et `com-equ-24h` ajoutés le 2026-12-10**, à la demande de l'humain. Les scores obtenus avant cette date (sur 2 compétitions et 4 actifs) ne sont pas comparables aux nouveaux.
+- **Contexte com-equ à 5 minutes**, voir plus haut. Les volumes et le nombre de trades de ces actifs sont à NaN.
 - **La 4ᵉ compétition** (Synth Ultra / VHFT, notée hors subnet) n'est pas rejouée, comme dans `synth-lib`.
 - **Le score Monte-Carlo dépend de la graine** (fixée dans `config.json`). Un écart inférieur à environ 1 point n'est pas significatif.
 

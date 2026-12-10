@@ -3,7 +3,7 @@
     "netuid": 50,
     "name": "Synth",
     "repo": "https://github.com/synthdataco/synth-subnet",
-    "notes": "Juge local: agents/eval (synth-lib verdict, crypto-24h + crypto-1h, BTC/ETH/SOL/XRP)."
+    "notes": "Juge local: agents/eval (synth-lib verdict, crypto-24h + crypto-1h sur BTC/ETH/SOL/XRP/HYPE, com-equ-24h sur XAU/SP500/WTIOIL/NVDAX/GOOGLX/TSLAX/AAPLX/SPCX ; depuis le 2026-12-10)."
   },
   "budget": {
     "max_workers_per_cycle": 2,

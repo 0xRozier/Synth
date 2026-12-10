@@ -12,7 +12,11 @@ Pipeline for one split (a fixed historical window, see config.json):
 
 Score = 100 x mean over competitions of min(1, candidate reward / best other miner's reward),
 the synth-lib benchmark formula. Field and candidate are both aggregated over the same asset set
-(config "assets"), so excluding an asset does not penalize the candidate.
+(config "assets", per competition), so excluding an asset does not penalize the candidate.
+
+Hyperliquid-routed assets (HYPE, commodities, tokenized equities) have no venue history beyond
+~3.5 days: their minute store is rebuilt from the validator's archived realized paths
+(hl_history.py) and they are scored against those same paths (build_bundle realized_paths).
 
 Everything heavy is cached under data/ (git-ignored); the cache is keyed by the split window, so
 two runs on the same split share prices and field data.
@@ -40,7 +44,7 @@ os.environ[OFFLINE_ENV] = str(OFFLINE_ROOT)
 DATA.mkdir(exist_ok=True)
 os.chdir(DATA)
 
-from synth.validator.competition_config import CRYPTO_1H, CRYPTO_24H  # noqa: E402
+from synth.validator.competition_config import COM_EQU_24H, CRYPTO_1H, CRYPTO_24H  # noqa: E402
 from synth_lib.backtester.config import slug_for  # noqa: E402
 from synth_lib.backtester.loading import get_miner_scores  # noqa: E402
 from synth_lib.backtester.orchestration import backtest  # noqa: E402
@@ -54,7 +58,10 @@ from synth_lib.benchmark.verdict.evaluate import (  # noqa: E402
     reward_metrics,
 )
 
-COMPETITIONS = {slug_for(c): c for c in (CRYPTO_24H, CRYPTO_1H)}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from hl_history import build_history, is_hyperliquid  # noqa: E402
+
+COMPETITIONS = {slug_for(c): c for c in (CRYPTO_24H, CRYPTO_1H, COM_EQU_24H)}
 CADENCE_MINUTES = {86_400: 60, 3_600: 10}  # validator's scored density: hourly (24h), every 10 min (1h)
 GENERATOR = Path(sys.modules["synth_lib"].__file__).parent / "benchmark" / "generate_predictions.py"
 
@@ -72,34 +79,58 @@ def competitions() -> list:
     return [COMPETITIONS[slug] for slug in CONFIG["competitions"]]
 
 
+def assets_for(comp) -> list[str]:
+    """The assets scored for a competition (config "assets" is keyed by competition slug)."""
+    return list(CONFIG["assets"][slug_for(comp)])
+
+
+def all_assets() -> list[str]:
+    return sorted({a for comp in competitions() for a in assets_for(comp)})
+
+
+def _setup_tag() -> str:
+    """Prepared caches are keyed by the competition/asset set, so adding an asset re-prepares."""
+    key = json.dumps({slug_for(c): assets_for(c) for c in competitions()}, sort_keys=True)
+    return hashlib.sha256(key.encode()).hexdigest()[:8]
+
+
 # ---------------------------------------------------------------- prepare
 
 def prepare(split: str) -> dict[tuple[str, int], list[str]]:
     """Download prices and field data for a split; return the scored prompt start_times."""
     start, end = split_window(split)
-    marker = DATA / f"prepared_{split}_{start:%Y%m%d}_{end:%Y%m%d}.json"
+    marker = DATA / f"prepared_{split}_{start:%Y%m%d}_{end:%Y%m%d}_{_setup_tag()}.json"
     if marker.exists():
         return {tuple(json.loads(k)): v for k, v in json.loads(marker.read_text()).items()}
 
     script = Path(sys.modules["synth_lib"].__file__).parent / "preparation" / "market_data.py"
     price_end = (end + timedelta(days=1)).strftime("%Y-%m-%d")
-    for asset in CONFIG["assets"]:
-        subprocess.run([sys.executable, str(script), "--asset", asset, "--start", CONFIG["price_history_start"],
-                        "--end", price_end], check=True, cwd=DATA, capture_output=True)
-
     days = (end - start).days + 2 + max(c.window_days for c in competitions())
-    os.environ.pop(OFFLINE_ENV)  # the builder must hit the live API, not the (empty) bundle
+    os.environ.pop(OFFLINE_ENV)  # the builders must hit the live API, not the (empty) bundle
     try:
+        for asset in all_assets():
+            if is_hyperliquid(asset):
+                build_history(asset, _ts(CONFIG["price_history_start"]), _ts(price_end), DATA / "history_field")
+            else:
+                subprocess.run([sys.executable, str(script), "--asset", asset, "--start",
+                                CONFIG["price_history_start"], "--end", price_end],
+                               check=True, cwd=DATA, capture_output=True)
         for comp in competitions():
-            build_bundle(slug=slug_for(comp), days=days, eval_end=end.to_pydatetime(),
-                         assets=CONFIG["assets"], out=OFFLINE_ROOT, realized_paths=False)
+            binance = [a for a in assets_for(comp) if not is_hyperliquid(a)]
+            venue = [a for a in assets_for(comp) if is_hyperliquid(a)]
+            # Binance assets keep the local minute store as ground truth (as before); Hyperliquid
+            # assets are scored against the validator's archived realized paths.
+            for group, realized in ((binance, False), (venue, True)):
+                if group:
+                    build_bundle(slug=slug_for(comp), days=days, eval_end=end.to_pydatetime(),
+                                 assets=group, out=OFFLINE_ROOT, realized_paths=realized)
     finally:
         os.environ[OFFLINE_ENV] = str(OFFLINE_ROOT)
 
     prompts: dict[tuple[str, int], list[str]] = {}
     for comp in competitions():
         gen_start = start - pd.Timedelta(seconds=comp.time_length)  # lead-in, see run_verdict.generation_start
-        for asset in CONFIG["assets"]:
+        for asset in assets_for(comp):
             scores = get_miner_scores(
                 (gen_start + pd.Timedelta(seconds=comp.time_length)).to_pydatetime(),
                 end.to_pydatetime(), asset, comp.time_length, comp.time_increment)
@@ -142,7 +173,7 @@ def generate(modeling: Path, split: str, prompts: dict, out_dir: Path, log) -> N
         env[CALENDAR_ENV] = str(cal)
         log(f"calendar: {len(pd.read_parquet(cal))} events known at {start - pd.Timedelta(days=2)}")
     for comp in competitions():
-        for asset in CONFIG["assets"]:
+        for asset in assets_for(comp):
             times = prompts[(asset, comp.time_length)]
             if not times:
                 continue
@@ -171,7 +202,7 @@ def score(name: str, split: str, predictions: Path, log) -> dict:
     for comp in competitions():
         slug = slug_for(comp)
         results, per_asset = [], {}
-        for asset in CONFIG["assets"]:
+        for asset in assets_for(comp):
             try:
                 r = backtest(miner_name=name, asset=asset, time_length=comp.time_length,
                              time_increment=comp.time_increment, n_backtest_days=window_days,
