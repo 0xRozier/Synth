@@ -46,6 +46,31 @@ def fm_horizon_var(context_prices, time_increment, steps):
     return float((sd ** 2).sum())
 
 
+TARGET = os.environ.get("FM_TARGET", "returns")  # "logrv": forecast the hourly log realized variance
+RV_CTX_H = int(os.environ.get("FM_RV_CTX_H", "720"))
+
+
+def fm_horizon_var_logrv(context_prices, time_length):
+    """Expected realized variance over the horizon from a forecast of the hourly log realized variance."""
+    import torch
+    c = fm_paths._closes(context_prices)
+    r = np.log(c.resample("5min", label="right", closed="right").last().ffill()).diff().dropna()
+    rv = (r ** 2).resample("1h", label="right", closed="right").sum()
+    rv = rv[rv > 0].iloc[-RV_CTX_H:]
+    x = np.log(rv.to_numpy())
+    hours = max(1, int(np.ceil(time_length / 3600)))
+    p = fm_paths._pipe()
+    lev = fm_paths._levels(p)
+    q, _ = p.predict_quantiles([torch.tensor(x, dtype=torch.float32)], prediction_length=hours, quantile_levels=lev)
+    q = np.asarray(q[0], float).reshape(hours, len(lev))
+    # E[exp(X)] from the quantile grid: average exp over the levels, weighted by their spacing
+    w = np.gradient(np.asarray(lev))
+    w = w / w.sum()
+    e = (np.exp(q) * w).sum(axis=1)
+    frac = time_length / 3600 / hours  # a 1h prompt uses one hour
+    return float(e.sum() * frac)
+
+
 def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simulations=1000, context_prices=None):
     out = BASE.simulate(asset, start_time, time_increment, time_length, num_simulations, context_prices=context_prices)
     if W == 0:
@@ -53,7 +78,10 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simu
     p = np.asarray(out[2:], float)
     steps = p.shape[1] - 1
     ctx = context_prices.loc[context_prices.index[-1] - pd.Timedelta(days=fm_paths.CONTEXT_DAYS):]
-    v_fm = fm_horizon_var(ctx, time_increment, steps)
+    if TARGET == "logrv":
+        v_fm = fm_horizon_var_logrv(context_prices, time_length)
+    else:
+        v_fm = fm_horizon_var(ctx, time_increment, steps)
     inc = np.diff(np.log(p), axis=1)
     v_ours = float(np.var(inc.sum(axis=1)))
     if not (v_fm > 0 and v_ours > 0):
