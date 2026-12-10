@@ -31,3 +31,7 @@ Incréments de H-0017 multipliés par (V_fm / V_nous)^(w/2), borné à [0.7, 1.4
 Sans entraînement, ni Chronos-2 ni Chronos-3 n'apportent d'information de volatilité au-delà de notre estimateur :
 plus on leur fait confiance, plus le score se dégrade. Simons-297M pas encore testé. Le fine-tuning (expérience 2)
 demande un GPU, absent du conteneur.
+
+## Simons-297M (même protocole hybride, BTC+ETH, 1 prompt sur 12, base 60.54)
+Chargement 15 s, 0.5 s par prévision, 9 quantiles (0.1 … 0.9). Niveau depuis les rendements, w 0.3 : 73.46.
+Niveau depuis la log-variance réalisée horaire, w 0.3 : 61.65. Pas de gain non plus.
