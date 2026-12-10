@@ -182,7 +182,7 @@ def main() -> int:
     ap.add_argument("--comp", choices=list(COMPS), default="24h")  # equ = com-equ-24h
     ap.add_argument("--assets", default="BTC,ETH,SOL,XRP")
     ap.add_argument("--start", default="2026-11-04")
-    ap.add_argument("--end", default="2026-11-17")
+    ap.add_argument("--end", default="2026-11-03")  # dev starts 2026-11-03: research stops there
     ap.add_argument("--every", type=int, default=1, help="keep one prompt in N")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--dump", help="write per-prompt scores to this parquet")

@@ -45,10 +45,15 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400,
 ## Fenêtres (`config.json`)
 | Split | Fenêtre (UTC) | Usage |
 |---|---|---|
-| `dev` | 2026-11-17 → 2026-11-24 | le score officiel des expériences |
+| `dev` | 2026-11-03 → 2026-11-24 (3 semaines) | le score officiel des expériences |
 | `holdout` | 2026-11-24 → 2026-11-27 | contrôle du sur-ajustement, réservé à l'orchestrateur |
 
 ## Limites connues
+- **Dev allongé à 3 semaines le 2026-12-10** (avant : 2026-11-17 → 11-24), à la demande de l'humain : une semaine était trop bruitée
+  (H-0025 gagnait en recherche et perdait en dev). Prompts crypto-1h tous les 20 min au lieu de 10 pour tenir dans la limite de temps.
+  - La recherche (research/quick_eval.py) doit désormais s'arrêter au 2026-11-03.
+  - Les candidats antérieurs ont été réglés sur une recherche allant jusqu'au 2026-11-17 : 2 des 3 semaines de dev leur sont un peu flatteuses. Le biais est le même pour tous, la comparaison entre eux reste valable.
+  - Les scores dev d'avant cette date ne sont pas comparables aux nouveaux.
 - **L'API publique de Synth ne publie plus les scores des autres mineurs après le 2026-11-27 à 01:00 UTC** (constaté le 2026-12-08). Les fenêtres sont donc figées avant cette date. Si l'API reprend, l'humain pourra avancer les fenêtres, puis lancer `lock-eval`.
 - **HYPE et `com-equ-24h` ajoutés le 2026-12-10**, à la demande de l'humain. Les scores obtenus avant cette date (sur 2 compétitions et 4 actifs) ne sont pas comparables aux nouveaux.
 - **Contexte com-equ à 5 minutes**, voir plus haut. Les volumes et le nombre de trades de ces actifs sont à NaN.

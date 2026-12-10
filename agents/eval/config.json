@@ -32,7 +32,7 @@
   },
   "splits": {
     "dev": {
-      "start": "2026-11-17T00:00:00Z",
+      "start": "2026-11-03T00:00:00Z",
       "end": "2026-11-24T00:00:00Z"
     },
     "holdout": {
@@ -43,6 +43,6 @@
   "score_split": "dev",
   "seed": 20261208,
   "num_simulations": 1000,
-  "price_history_start": "2026-10-15",
+  "price_history_start": "2026-09-25",
   "notes": "Fenêtres antérieures au 2026-11-27 01:00 UTC : l'API publique de Synth ne publie plus les scores du field au-delà (constaté le 2026-12-08). HYPE et com-equ-24h ajoutés le 2026-12-10 à la demande de l'humain : Hyperliquid ne garde que ~3,5 jours de minutes, donc leur historique est reconstruit à partir des chemins réalisés archivés par l'API Synth (hl_history.py) : minute pour HYPE, 5 minutes pour com-equ (4 minutes sur 5 à NaN). Ces actifs sont scorés contre ces mêmes chemins réalisés."
 }

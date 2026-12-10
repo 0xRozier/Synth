@@ -8,7 +8,7 @@
   "budget": {
     "max_workers_per_cycle": 2,
     "max_experiments_per_day": 6,
-    "max_experiment_minutes": 120
+    "max_experiment_minutes": 180
   },
   "submission": {
     "min_improvement": 1.0,

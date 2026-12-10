@@ -62,7 +62,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hl_history import build_history, is_hyperliquid  # noqa: E402
 
 COMPETITIONS = {slug_for(c): c for c in (CRYPTO_24H, CRYPTO_1H, COM_EQU_24H)}
-CADENCE_MINUTES = {86_400: 60, 3_600: 10}  # validator's scored density: hourly (24h), every 10 min (1h)
+CADENCE_MINUTES = {86_400: 60, 3_600: 20}  # scored density: hourly (24h), every 20 min (1h; 10 min before the 3-week dev of 2026-12-10)
 GENERATOR = Path(sys.modules["synth_lib"].__file__).parent / "benchmark" / "generate_predictions.py"
 
 
