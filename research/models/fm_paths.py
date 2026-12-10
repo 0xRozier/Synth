@@ -31,10 +31,25 @@ def _pipe():
     global _PIPE
     if _PIPE is None:
         import torch
-        from chronos import BaseChronosPipeline
         torch.set_num_threads(int(os.environ.get("FM_THREADS", "2")))
-        _PIPE = BaseChronosPipeline.from_pretrained(MODEL, device_map="cpu", dtype=torch.float32)
+        from chronos import BaseChronosPipeline
+        _PIPE = (_SimonsPipe(MODEL) if MODEL.startswith("abel-lab/")
+                 else BaseChronosPipeline.from_pretrained(MODEL, device_map="cpu", dtype=torch.float32))
     return _PIPE
+
+
+class _SimonsPipe:
+    """Adapter: Simons-297M behind the small part of the Chronos pipeline interface used here."""
+
+    def __init__(self, name):
+        from simons import QUANTILES, Simons
+        self.model = Simons.from_pretrained(name, device="cpu")
+        self.quantiles = [float(x) for x in QUANTILES]
+
+    def predict_quantiles(self, inputs, prediction_length, quantile_levels=None):
+        from simons import forecast_series
+        out = forecast_series(self.model, [np.asarray(x, dtype=np.float32) for x in inputs], prediction_length)
+        return [np.asarray(o, float)[None] for o in out], None
 
 
 def _levels(p):
