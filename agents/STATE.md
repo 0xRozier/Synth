@@ -33,3 +33,4 @@ _(Rempli par la veille : uid, part d'incentive, depuis quand, score public si di
 - 2026-12-09 : H-0017 (profil minute-de-l'heure, antithétique, stratifié ; idées du rapport public gemini-4-argon/autoquant) : dev 6.14, meilleur résultat (24h rang 112, 1h rang 235). Recherche 24h 63.95 (rang 2), 1h 32.30.
 - 2026-12-09 : H-0018 (mélange 60 % H-0017 / 40 % champion public gemini-4-argon) : recherche 24h 58.81 (rang 1), 1h 31.94 (rang 124) ; dev 6.396 contre 6.14 (1h mieux, reward 24h moins bon). Holdout à faire (budget du jour épuisé).
 - 2026-12-09 : H-0019 (autres idées argon : back_ev, sécante, fwd_pow, sig_step, GK) : aucun gain robuste. Abandonné.
+- 2026-12-10 : H-0020 (autres champions autoquant en 3e composante) : aucun gain significatif. Trois champions non testés (artefacts pickle). Abandonné.
