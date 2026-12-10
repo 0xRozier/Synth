@@ -27,24 +27,37 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 
-from synth.validator.competition_config import CRYPTO_1H, CRYPTO_24H  # noqa: E402
+from synth.validator.competition_config import COM_EQU_24H, CRYPTO_1H, CRYPTO_24H  # noqa: E402
+from synth_lib.backtester.config import slug_for  # noqa: E402
+from synth_lib.preparation.config import HYPERLIQUID_SYMBOLS  # noqa: E402
+from synth_lib.preparation.realized_path_store import RealizedPathStore, prefetch_realized_paths  # noqa: E402
 from synth.validator.crps_calculation import calculate_crps_for_miner, calculate_total_score_for_miner  # noqa: E402
 from synth.validator.reward import compute_prompt_scores  # noqa: E402
 from synth_lib.benchmark.generate_predictions import context_days_of, context_slice, load_minute_prices, load_module  # noqa: E402
 
-COMPS = {"1h": CRYPTO_1H, "24h": CRYPTO_24H}
+COMPS = {"1h": CRYPTO_1H, "24h": CRYPTO_24H, "equ": COM_EQU_24H}
 logging.disable(logging.WARNING)
 
 
 def field_scores(comp, asset: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
-    slug = "crypto-1h" if comp.time_length == 3600 else "crypto-24h"
+    slug = slug_for(comp)
     frames = []
-    for base in ("offline_field", "research_field"):
+    for base in ("offline_field", "research_field", "history_field"):
         root = DATA / base / "miner_scores" / slug / asset
-        frames += [pd.read_parquet(p, columns=["miner_uid", "crps", "start_time"]) for p in sorted(root.glob("*.parquet"))]
+        for f in sorted(root.glob("*.parquet")):
+            d = pd.read_parquet(f)
+            if {"miner_uid", "crps"} <= set(d.columns):
+                if "start_time" not in d.columns:
+                    d["start_time"] = pd.to_datetime(d["scored_time"], utc=True) - pd.Timedelta(seconds=comp.time_length)
+                frames.append(d[["miner_uid", "crps", "start_time"]])
     df = pd.concat(frames).drop_duplicates(["miner_uid", "start_time"])
     df["start_time"] = pd.to_datetime(df["start_time"], utc=True)
     return df[(df.start_time >= start) & (df.start_time < end)]
+
+
+def _rstore(asset, comp):
+    return RealizedPathStore(asset, comp.time_length, comp.time_increment,
+                             root=DATA / "market_data" / "realized" / asset / f"{comp.time_length}_{comp.time_increment}")
 
 
 _W: dict = {}
@@ -58,7 +71,8 @@ def _init(model_path: str, asset: str, comp_key: str, lo: str, hi: str, day_view
     frame = load_minute_prices(DATA / "market_data", asset, pd.Timestamp(lo) - pd.Timedelta(days=days + 1),
                                pd.Timestamp(hi) + pd.Timedelta(days=2))
     frame = frame.set_index("timestamp") if "timestamp" in frame.columns else frame
-    _W.update(mod=mod, days=days, frame=frame, comp=comp, asset=asset, cross={}, day_views=day_views or {})
+    _W.update(mod=mod, days=days, frame=frame, comp=comp, asset=asset, cross={}, day_views=day_views or {},
+              realized=_rstore(asset, comp) if asset in HYPERLIQUID_SYMBOLS else None)
     # RESEARCH ONLY (XASSET=A,B,...): give the model the other assets' context, cut at the same instant
     # by the same context_slice. The judge's contract passes only the requested asset's prices.
     for other in [a for a in os.environ.get("XASSET", "").split(",") if a and a != asset]:
@@ -77,9 +91,15 @@ def _score_one(t: pd.Timestamp) -> tuple[pd.Timestamp, float]:
     out = _W["mod"].simulate(_W["asset"], t.isoformat(), comp.time_increment, comp.time_length, 1000, context_prices=ctx)
     paths = np.asarray(out[2:], dtype="float32").astype(float)
     step = comp.time_increment // 60
-    real = pd.to_numeric(frame["close"].loc[t: t + pd.Timedelta(seconds=comp.time_length): step], errors="coerce").to_numpy(float)
+    if _W.get("realized") is not None:  # Hyperliquid assets: the validator's archived realized path
+        rp = _W["realized"].get(t)
+        real = rp.to_numpy(float) if rp is not None else np.array([])
+    else:
+        real = pd.to_numeric(frame["close"].loc[t: t + pd.Timedelta(seconds=comp.time_length): step], errors="coerce").to_numpy(float)
     if not np.isfinite(paths).all() or len(real) != paths.shape[1]:
         return t, -1.0
+    if os.environ.get("ANCHOR_ORACLE") and np.isfinite(real[0]):  # DIAGNOSTIC ONLY (lookahead): true start price
+        paths = paths * (real[0] / paths[:, :1])
     if comp.vol_scoring_blocks:
         crps, _ = calculate_total_score_for_miner(paths, real, comp.time_increment, comp.scoring_intervals, comp.vol_scoring_blocks)
     else:
@@ -112,6 +132,9 @@ def evaluate(model: str, comp_key: str, assets: list[str], start: str, end: str,
     for asset in assets:
         fs = field_scores(comp, asset, lo, hi)
         times = sorted(fs.start_time.unique())[::every]
+        if asset in HYPERLIQUID_SYMBOLS:
+            with contextlib.redirect_stdout(io.StringIO()):
+                prefetch_realized_paths(_rstore(asset, comp), times, verbose=False)
         with ProcessPoolExecutor(workers, initializer=_init, initargs=(model, asset, comp_key, str(lo), str(hi), dict(_DAY_VIEWS))) as ex:
             ours = dict(ex.map(_score_one, times, chunksize=4))
         rows = []
@@ -156,7 +179,7 @@ def evaluate(model: str, comp_key: str, assets: list[str], start: str, end: str,
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
-    ap.add_argument("--comp", choices=list(COMPS), default="24h")
+    ap.add_argument("--comp", choices=list(COMPS), default="24h")  # equ = com-equ-24h
     ap.add_argument("--assets", default="BTC,ETH,SOL,XRP")
     ap.add_argument("--start", default="2026-11-04")
     ap.add_argument("--end", default="2026-11-17")
