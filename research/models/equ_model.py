@@ -35,6 +35,7 @@ DEFAULTS = dict(
     bucket=15,          # minutes per seasonal bucket (NY clock)
     shrink_h=0.3,       # shrink of the bucket profile toward its hour
     shrink_g=0.05,      # shrink toward 1
+    prof_hl=0,          # days, half-life weighting of the seasonal profile samples (0 = equal weights)
     clip_q=0.995,       # winsorize variance samples at this quantile (profile and level)
     hl_short=240,       # minutes, half-life of the short level
     long_days=10,       # days of deseasonalized variance for the long level
@@ -144,14 +145,17 @@ def vol_path(context_prices, start_time, time_increment, time_length, p=P, asset
     nb = 1440 // p["bucket"]
     nk = 4 * nb
     k = _keys(r.index, p)
-    sums = np.bincount(k, weights=vc, minlength=nk)
-    cnt = np.bincount(k, minlength=nk)
-    fine = np.where(cnt > 0, sums / np.maximum(cnt, 1) / base, np.nan)
+    tmin = (r.index - r.index[-1]).total_seconds().to_numpy() / 60.0   # minutes, <= 0
+    pw = 0.5 ** (-tmin / (p["prof_hl"] * 1440)) if p["prof_hl"] else np.ones(len(vc))
+    sums = np.bincount(k, weights=vc * pw, minlength=nk)
+    cnt = np.bincount(k, weights=pw, minlength=nk)
+    pbase = (vc * pw).sum() / pw.sum()  # profile normalised by its own (weighted) mean
+    fine = np.where(cnt > 0, sums / np.maximum(cnt, 1e-12) / pbase, np.nan)
     per_h = 60 // p["bucket"]
     hk = k // per_h
-    hs = np.bincount(hk, weights=vc, minlength=nk // per_h)
-    hc = np.bincount(hk, minlength=nk // per_h)
-    hourly = np.where(hc > 0, hs / np.maximum(hc, 1) / base, np.nan)
+    hs = np.bincount(hk, weights=vc * pw, minlength=nk // per_h)
+    hc = np.bincount(hk, weights=pw, minlength=nk // per_h)
+    hourly = np.where(hc > 0, hs / np.maximum(hc, 1e-12) / pbase, np.nan)
     # day types never seen in the context (e.g. no holiday): fall back to the weekend profile
     for dt_ in range(4):
         sl = slice(dt_ * 24, (dt_ + 1) * 24)
