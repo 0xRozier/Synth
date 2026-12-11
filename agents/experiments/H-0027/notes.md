@@ -19,3 +19,10 @@ Mean CRPS (rank of the mean score). Lower is better.
 Argon 0.7 wins on 6 of 8 assets; one global parameter chosen over per-asset picks to limit overfitting.
 Fresh-window check (2026-11-27 → 12-08) impossible: the com-equ price source has no minutes from 11-28 to 12-07.
 Confirmation = the 3-week dev (not used by this grid).
+
+## Dev, 3 weeks (2026-11-03 → 11-24) — rejected
+Score 11.111 vs 11.661 for H-0023 (verdict no_gain). Crypto unchanged. com-equ-24h: final rank 233 (H-0023: 179),
+mean rank per round 237.4 (213.7), reward vs top 0.0016 (0.0181). Per asset (mean rank per round):
+XAU 153, SP500 230, WTIOIL 201, NVDAX 234, GOOGLX 232, TSLAX 242, AAPLX 234, SPCX 239 — worse on all 8.
+The research grid and the dev disagree completely for com-equ: research ranks (rank of the mean score,
+2026-10-10 → 11-03) sit at 1–160, dev per-round ranks at 180–240. To investigate before any new com-equ tuning.

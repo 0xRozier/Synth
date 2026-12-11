@@ -1,0 +1,198 @@
+{
+  "id": "H-0027",
+  "score": 11.111,
+  "verdict": "no_gain",
+  "metrics": {
+    "per_competition": {
+      "crypto-24h": {
+        "per_asset": {
+          "BTC": {
+            "mean_crps": 4047.816341690102,
+            "num_prompts": 504,
+            "best_rank": 4,
+            "mean_rank": 52.0,
+            "field_size": 257
+          },
+          "ETH": {
+            "mean_crps": 4990.595552027362,
+            "num_prompts": 504,
+            "best_rank": 1,
+            "mean_rank": 38.8,
+            "field_size": 257
+          },
+          "SOL": {
+            "mean_crps": 5591.680893493358,
+            "num_prompts": 504,
+            "best_rank": 2,
+            "mean_rank": 40.4,
+            "field_size": 257
+          },
+          "XRP": {
+            "mean_crps": 5531.702714400672,
+            "num_prompts": 504,
+            "best_rank": 1,
+            "mean_rank": 12.5,
+            "field_size": 257
+          },
+          "HYPE": {
+            "mean_crps": 6911.337415862941,
+            "num_prompts": 504,
+            "best_rank": 2,
+            "mean_rank": 43.4,
+            "field_size": 257
+          }
+        },
+        "assets_failed": [],
+        "rank": 1,
+        "field_size": 257,
+        "rewards": {
+          "reward_share": 0.04025462368262696,
+          "reward_vs_top": 0.18326430780063682,
+          "reward_rank": 2,
+          "beats_field": false
+        },
+        "rank_over_rounds": {
+          "best_rank": 1,
+          "mean_rank": 32.1,
+          "field_size": 257
+        }
+      },
+      "crypto-1h": {
+        "per_asset": {
+          "BTC": {
+            "mean_crps": 870.5372513437464,
+            "num_prompts": 3024,
+            "best_rank": 164,
+            "mean_rank": 214.5,
+            "field_size": 257
+          },
+          "ETH": {
+            "mean_crps": 1076.44104865196,
+            "num_prompts": 3024,
+            "best_rank": 95,
+            "mean_rank": 198.1,
+            "field_size": 257
+          },
+          "SOL": {
+            "mean_crps": 1214.5336921929581,
+            "num_prompts": 3024,
+            "best_rank": 166,
+            "mean_rank": 209.7,
+            "field_size": 257
+          },
+          "XRP": {
+            "mean_crps": 1221.4455918050946,
+            "num_prompts": 3024,
+            "best_rank": 41,
+            "mean_rank": 178.4,
+            "field_size": 257
+          },
+          "HYPE": {
+            "mean_crps": 1503.209352230984,
+            "num_prompts": 3024,
+            "best_rank": 102,
+            "mean_rank": 186.2,
+            "field_size": 257
+          }
+        },
+        "assets_failed": [],
+        "rank": 213,
+        "field_size": 257,
+        "rewards": {
+          "reward_share": 0.0018326289810818327,
+          "reward_vs_top": 0.1484106557089361,
+          "reward_rank": 228,
+          "beats_field": false
+        },
+        "rank_over_rounds": {
+          "best_rank": 143,
+          "mean_rank": 206.0,
+          "field_size": 257
+        }
+      },
+      "com-equ-24h": {
+        "per_asset": {
+          "XAU": {
+            "mean_crps": 2017.0524790471245,
+            "num_prompts": 210,
+            "best_rank": 85,
+            "mean_rank": 153.4,
+            "field_size": 257
+          },
+          "SP500": {
+            "mean_crps": 1650.7893555264047,
+            "num_prompts": 210,
+            "best_rank": 202,
+            "mean_rank": 230.5,
+            "field_size": 257
+          },
+          "WTIOIL": {
+            "mean_crps": 3367.41883337158,
+            "num_prompts": 210,
+            "best_rank": 158,
+            "mean_rank": 200.7,
+            "field_size": 257
+          },
+          "NVDAX": {
+            "mean_crps": 6198.504641980306,
+            "num_prompts": 209,
+            "best_rank": 216,
+            "mean_rank": 233.6,
+            "field_size": 257
+          },
+          "GOOGLX": {
+            "mean_crps": 3348.834926915244,
+            "num_prompts": 210,
+            "best_rank": 198,
+            "mean_rank": 231.6,
+            "field_size": 257
+          },
+          "TSLAX": {
+            "mean_crps": 3739.267179029168,
+            "num_prompts": 210,
+            "best_rank": 239,
+            "mean_rank": 242.2,
+            "field_size": 257
+          },
+          "AAPLX": {
+            "mean_crps": 2150.8527401794995,
+            "num_prompts": 210,
+            "best_rank": 193,
+            "mean_rank": 233.8,
+            "field_size": 257
+          },
+          "SPCX": {
+            "mean_crps": 4759.366738778388,
+            "num_prompts": 210,
+            "best_rank": 234,
+            "mean_rank": 239.0,
+            "field_size": 257
+          }
+        },
+        "assets_failed": [],
+        "rank": 233,
+        "field_size": 257,
+        "rewards": {
+          "reward_share": 2.4414952989684135e-05,
+          "reward_vs_top": 0.0016475750777939795,
+          "reward_rank": 241,
+          "beats_field": false
+        },
+        "rank_over_rounds": {
+          "best_rank": 233,
+          "mean_rank": 237.4,
+          "field_size": 257
+        }
+      }
+    },
+    "split": "dev",
+    "window": [
+      "2026-11-03 00:00:00+00:00",
+      "2026-11-24 00:00:00+00:00"
+    ],
+    "seconds": 3881.6
+  },
+  "notes": "",
+  "eval_lock": "b69d716d689b513a4ddaeecf07770a760d61f9771e72b3bd619862206fd975b6",
+  "recorded_at": "2026-12-11T13:53:58Z"
+}
