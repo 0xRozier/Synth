@@ -94,7 +94,9 @@ def _score_one(t: pd.Timestamp) -> tuple[pd.Timestamp, float]:
     if _W.get("realized") is not None:  # Hyperliquid assets: the validator's archived realized path
         rp = _W["realized"].get(t)
         real = rp.to_numpy(float) if rp is not None else np.array([])
-    else:
+    if len(real) == 0 and NOFIELD:  # no archived realized path (after 2026-11-27): minute closes
+        real = pd.to_numeric(frame["close"].loc[t: t + pd.Timedelta(seconds=comp.time_length): step], errors="coerce").to_numpy(float)
+    elif _W.get("realized") is None:
         real = pd.to_numeric(frame["close"].loc[t: t + pd.Timedelta(seconds=comp.time_length): step], errors="coerce").to_numpy(float)
     if not np.isfinite(paths).all() or len(real) != paths.shape[1]:
         return t, -1.0
