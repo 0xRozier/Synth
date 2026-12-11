@@ -86,6 +86,6 @@ def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simu
     v_ours = float(np.var(inc.sum(axis=1)))
     if not (v_fm > 0 and v_ours > 0):
         return out
-    s = float(np.clip((v_fm / v_ours) ** (W / 2), LO, HI))
+    s = float(np.clip((v_fm * float(os.environ.get("HYB_FMVAR", "1.0")) / v_ours) ** (W / 2), LO, HI))
     logp = np.log(p[:, :1]) + np.concatenate([np.zeros((p.shape[0], 1)), np.cumsum(inc * s, axis=1)], axis=1)
     return (out[0], out[1], *[r.tolist() for r in np.exp(logp)])

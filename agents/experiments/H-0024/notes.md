@@ -35,3 +35,24 @@ demande un GPU, absent du conteneur.
 ## Simons-297M (même protocole hybride, BTC+ETH, 1 prompt sur 12, base 60.54)
 Chargement 15 s, 0.5 s par prévision, 9 quantiles (0.1 … 0.9). Niveau depuis les rendements, w 0.3 : 73.46.
 Niveau depuis la log-variance réalisée horaire, w 0.3 : 61.65. Pas de gain non plus.
+
+## 2026-12-11 — Chronos-2 fine-tuned on Kaggle (crypto-1h), hybrid test
+
+Checkpoint: HF Rozierdotexe/ft-1h-ckp (safetensors only), trained on Binance 1-min returns 2024-01 → 2026-09,
+3000 steps, full fine-tune. Kaggle summary on October 2026: CRPS +1.66 %, var_log_sd 0.757 → 0.622
+(our H-0017: 0.641), var_log_bias +0.14 (too narrow).
+
+Research only, NOFIELD, fresh window 2026-11-27 → 12-08, crypto-1h, every 3, base = blend3 (H-0017 + 40 % argon),
+fm_hybrid FM_TARGET=returns. geo-mean CRPS (lower is better):
+
+| setting | CRPS |
+|---|---|
+| base (w=0) | 1485.91 |
+| w=0.3 / 0.5 / 0.7 | 1484.71 / 1485.19 / 1486.45 |
+| w=0.5, variance ×1.15 (bias fix) | **1483.35** (−0.17 %) |
+| w=1.0, variance ×1.15 | 1484.72 |
+| control: constant ×1.035 widening, no model signal | 1485.36 |
+
+Signal from the fine-tuned model alone: −0.13 % vs the control. Within noise, and not worth shipping a 478 MB
+model plus torch in the miner. 24h fine-tune not tested (its var_log_sd 0.60 is worse than ours, 0.50).
+Verdict: abandoned unless a larger model / longer fine-tune (Lium) changes the picture.
