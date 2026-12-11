@@ -1,0 +1,9 @@
+{
+  "id": "H-0028",
+  "score": null,
+  "verdict": "error",
+  "metrics": {},
+  "notes": "dev evaluation killed: disk full (judge prediction cache data/work reached 52 GB). Cache cleaned; rerun.",
+  "eval_lock": "b69d716d689b513a4ddaeecf07770a760d61f9771e72b3bd619862206fd975b6",
+  "recorded_at": "2026-12-11T22:01:29Z"
+}
