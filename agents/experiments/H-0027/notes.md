@@ -26,3 +26,15 @@ mean rank per round 237.4 (213.7), reward vs top 0.0016 (0.0181). Per asset (mea
 XAU 153, SP500 230, WTIOIL 201, NVDAX 234, GOOGLX 232, TSLAX 242, AAPLX 234, SPCX 239 — worse on all 8.
 The research grid and the dev disagree completely for com-equ: research ranks (rank of the mean score,
 2026-10-10 → 11-03) sit at 1–160, dev per-round ranks at 180–240. To investigate before any new com-equ tuning.
+
+## Diagnosis: research metric vs judge (2026-12-11)
+quick_eval now also reports `round_rank` (mean rank per prompt among the field, 1 = best). H-0023 com-equ, weekly,
+rank of the mean score / mean rank per round:
+10-13→10-20 195/142.6 ; 10-20→10-27 **2**/121.3 ; 10-27→11-03 67/127.1 ; 11-03→11-10 224/147.1 ;
+11-10→11-17 225/140.5 ; 11-17→11-24 208/~153.
+The rank of the mean swings 2 ↔ 225 from week to week (a few earnings/large-move days dominate the mean), while
+the per-round rank stays at 120–155. The per-asset grid above used the rank of the mean: it picked argon 0.7 on the
+strength of a few large days, which did not carry over. From now on, tune on `round_rank`.
+The judge's own per-round rank on the 3-week dev (213.7) is lower than the research per-round rank (~145) on the
+same weeks: open question (likely the judge ranks the moving-average leaderboard per round, with the 10-day
+cold start of a new miner at the start of the window).

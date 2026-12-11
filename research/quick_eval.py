@@ -133,7 +133,7 @@ def evaluate(model: str, comp_key: str, assets: list[str], start: str, end: str,
             known_at(led, day - pd.Timedelta(days=2)).to_parquet(vp, index=False)
             _DAY_VIEWS[day.strftime("%Y-%m-%d")] = str(vp)
     report = {}
-    all_ours, all_field, dumps = [], [], []
+    all_ours, all_field, dumps, all_rr = [], [], [], []
     if NOFIELD:
         # no field scores after 2026-11-27: score our own CRPS on a regular prompt grid, to compare variants
         # with each other (ALL = geometric mean over assets of the mean raw CRPS; only ratios between runs matter)
@@ -154,8 +154,11 @@ def evaluate(model: str, comp_key: str, assets: list[str], start: str, end: str,
         fs = field_scores(comp, asset, lo, hi)
         times = sorted(fs.start_time.unique())[::every]
         if asset in HYPERLIQUID_SYMBOLS:
-            with contextlib.redirect_stdout(io.StringIO()):
-                prefetch_realized_paths(_rstore(asset, comp), times, verbose=False)
+            try:  # API down: rely on the paths already cached on disk
+                with contextlib.redirect_stdout(io.StringIO()):
+                    prefetch_realized_paths(_rstore(asset, comp), times, verbose=False)
+            except Exception as e:  # noqa: BLE001
+                print(f"[warn] prefetch {asset}: {e}", file=sys.stderr)
         with ProcessPoolExecutor(workers, initializer=_init, initargs=(model, asset, comp_key, str(lo), str(hi), dict(_DAY_VIEWS))) as ex:
             ours = dict(ex.map(_score_one, times, chunksize=4))
         rows = []
@@ -175,6 +178,9 @@ def evaluate(model: str, comp_key: str, assets: list[str], start: str, end: str,
             per["our_crps"] = pd.Series(ours)
             per["asset"] = asset
             dumps.append(per.reset_index(names="t"))
+        # mean rank per round (1 = best), as the judge's rank_over_rounds
+        rr = df.groupby("t").score.rank(method="min")[df.miner_uid == 999]
+        all_rr.append(rr.to_numpy())
         means = df.groupby("miner_uid").score.mean()
         mine = means.pop(999)
         our_crps = np.array([v for v in ours.values() if v >= 0])
@@ -184,6 +190,7 @@ def evaluate(model: str, comp_key: str, assets: list[str], start: str, end: str,
             "mean_score": round(mine, 2),
             "field_best": round(means.min(), 2), "field_median": round(means.median(), 2),
             "rank": int((means < mine).sum()) + 1, "field": len(means) + 1,
+            "round_rank": round(float(rr.mean()), 1),
             "crps_vs_field_median": round(float(np.nanmean(our_crps / field_med[: len(our_crps)])), 4),
         }
         all_ours.append(mine)
@@ -193,7 +200,8 @@ def evaluate(model: str, comp_key: str, assets: list[str], start: str, end: str,
     tot = pd.concat(all_field, axis=1).mean(axis=1)
     m = float(np.mean(all_ours))
     report["ALL"] = {"mean_score": round(m, 2), "rank": int((tot < m).sum()) + 1, "field": len(tot) + 1,
-                     "field_best": round(tot.min(), 2), "field_median": round(tot.median(), 2)}
+                     "field_best": round(tot.min(), 2), "field_median": round(tot.median(), 2),
+                     "round_rank": round(float(np.concatenate(all_rr).mean()), 1)}
     return report
 
 
