@@ -50,3 +50,19 @@ Score 5.19 (H-0021 : 5.126), verdict no_gain (gain < seuil +1.0).
 Seul NVDAX change (publication NVDA le 11-17, jamais utilisée pour régler) : rang moyen 135 → **116**.
 com-equ-24h : rang moyen par round 176.0 → 167.3, récompense vs top 0.0087 → 0.0106, rang final 196 → 195.
 Crypto inchangé. Gain réel mais petit sur dev, car une seule publication tombe dans la fenêtre.
+
+## 2026-12-11 — 3-week dev (2026-11-03 → 11-24, judge lock b69d716d)
+
+| | H-0022 (= H-0018) | H-0023 |
+|---|---|---|
+| score | 11.128 | **11.661** |
+| crypto-24h final rank / mean rank per round / reward vs top | 1 / 32.1 / 0.183 | 1 / 32.1 / 0.183 |
+| crypto-1h | 213 / 206.0 / 0.148 | 213 / 206.0 / 0.148 |
+| com-equ-24h | 231 / 237.0 / 0.0022 | **179 / 213.7 / 0.0181** |
+
+com-equ per asset (mean rank per round), H-0018 → H-0023: XAU 104→108, SP500 220→196, WTIOIL 222→190,
+NVDAX 232→211, GOOGLX 238→182, TSLAX 241→235, AAPLX 238→193, SPCX 234→229.
+
+Caveat on crypto-24h: H-0011…H-0018 were tuned in research on 2026-10-06 → 11-17, so 11-03 → 11-17 (2 of the
+3 dev weeks) is in-sample for the crypto settings. The clean week (11-17 → 11-24) gave mean rank 139 per round.
+Run time 10 143 s, close to the 180-min cap.

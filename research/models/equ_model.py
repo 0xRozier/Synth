@@ -53,6 +53,8 @@ DEFAULTS = dict(
     argon_w=0.0,        # RESEARCH: share of paths from the argon champion (research/external)
 )
 P = {**DEFAULTS, **json.loads(os.environ.get("EQU_PARAMS", "{}"))}
+# Per-asset overrides on top of P, e.g. {"XAU": {"scale": 0.9}}.
+ASSET_P = json.loads(os.environ.get("EQU_ASSET_PARAMS", "{}"))
 
 # NYSE full-day closures (public schedule, known years ahead). Half days (Nov 27, Dec 24) are left
 # to the profile: the session runs until 13:00.
@@ -211,7 +213,7 @@ def _argon():
 
 
 def simulate(asset, start_time, time_increment=300, time_length=86_400, num_simulations=1000, context_prices=None):
-    p = P
+    p = {**P, **ASSET_P.get(asset, {})}
     k = 2 * int(round(p["argon_w"] * num_simulations / 2))
     if k > 0:
         a = _own(asset, start_time, time_increment, time_length, num_simulations - k, context_prices, p)
