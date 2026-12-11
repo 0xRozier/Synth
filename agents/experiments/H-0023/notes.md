@@ -66,3 +66,7 @@ NVDAX 232→211, GOOGLX 238→182, TSLAX 241→235, AAPLX 238→193, SPCX 234→
 Caveat on crypto-24h: H-0011…H-0018 were tuned in research on 2026-10-06 → 11-17, so 11-03 → 11-17 (2 of the
 3 dev weeks) is in-sample for the crypto settings. The clean week (11-17 → 11-24) gave mean rank 139 per round.
 Run time 10 143 s, close to the 180-min cap.
+
+Per week, crypto-24h, research tool (rank of the mean CRPS, every 3, 5 assets):
+11-03→11-10 rank 156 (ours 73.8, median 68.x) ; 11-10→11-17 rank 2 (113.1, median 159) ; 11-17→11-24 rank 48
+(129.0). The 3-week rank 1 comes from the mid-November crash week, where we are much wider than the field's median.
